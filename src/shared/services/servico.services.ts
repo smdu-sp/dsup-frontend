@@ -140,9 +140,16 @@ async function avaliarServico(id: string, avaliarServicoDto: { status: number, o
         if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
         const ordem = await prisma.ordem.findUnique({ where: { id: servico.ordem_id } });
         if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada.');
+        const ehSolicitante = usuario.id === ordem.solicitante_id;
         const unidadeUsuario = await prisma.unidade.findFirst({ where: { id: usuario.unidade_id ?? undefined } });
         const validaAtic = unidadeUsuario?.sigla === 'ATIC';
-        if (ordem.unidade_id !== usuario.unidade_id && ['USR', 'TEC'].includes(usuario.permissao) && !validaAtic) {
+        // Fix: o solicitante sempre pode avaliar o próprio chamado, mesmo que a
+        // unidade cadastrada no perfil dele hoje seja diferente da unidade do
+        // chamado (perfil mudou de unidade depois de abrir o chamado, chamado
+        // aberto para sala de outra unidade, etc). Essa restrição de unidade só
+        // faz sentido pra alguém que NÃO é o solicitante (ex: colega da mesma
+        // unidade avaliando em nome de outro usuário).
+        if (!ehSolicitante && ordem.unidade_id !== usuario.unidade_id && ['USR', 'TEC'].includes(usuario.permissao) && !validaAtic) {
             throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
         }
         const avaliado = await prisma.servico.update({

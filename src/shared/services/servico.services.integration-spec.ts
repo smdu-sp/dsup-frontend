@@ -111,6 +111,17 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       expect(ordem?.status).toBe(4);
     });
 
+    it('fix: o próprio solicitante avalia mesmo se a unidade do seu perfil hoje é diferente da unidade do chamado', async () => {
+      const outraUnidade = await prisma.unidade.create({ data: { nome: 'Outra', sigla: 'OU2', codigo: '998' } });
+      await prisma.usuario.update({ where: { id: seed.usr.id }, data: { unidade_id: outraUnidade.id } });
+      const solicitanteAtualizado = await prisma.usuario.findUniqueOrThrow({ where: { id: seed.usr.id } });
+
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
+      mockedGetUsuarioAtual.mockResolvedValue(solicitanteAtualizado);
+      const resposta = await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'Resolvido' });
+      expect(resposta).toBeTruthy();
+    });
+
     it('usuário de outra unidade (não-ATIC) não pode avaliar', async () => {
       const outraUnidade = await prisma.unidade.create({ data: { nome: 'Outra', sigla: 'OU', codigo: '999' } });
       const usrOutraUnidade = await prisma.usuario.create({
