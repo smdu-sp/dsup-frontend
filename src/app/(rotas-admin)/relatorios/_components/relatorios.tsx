@@ -36,8 +36,8 @@ export function Relatorios({ anos }: { anos: number[] }) {
 		let ativo = true;
 		void relatorioServices.listarChamadosPeriodoAno(inicio, fim).then((r) => {
 			if (!ativo) return;
-			if (!r) toast.error('Não foi possível gerar o relatório.');
-			setLinhas(r ?? []);
+			if (!r.ok) toast.error(r.error);
+			setLinhas(r.ok ? r.data : []);
 			setCarregando(false);
 		});
 		return () => { ativo = false; };

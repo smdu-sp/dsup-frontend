@@ -20,18 +20,19 @@ import { cn } from '@/lib/utils';
 import type { IOrdem } from '@/shared/services/ordem.services';
 import * as servicoServices from '@/shared/services/servico.services';
 import type { IServico } from '@/shared/services/servico.services';
+import type { Resultado } from '@/shared/lib/resultado';
 import type { UsuarioDetalhe } from './detalhe-chamado';
 
 const MEDIDAS: Record<string, string> = { un: 'unidade(s)', m: 'metro(s)', kg: 'kg' };
 
-/** Executa uma action legada (devolve o objeto ou undefined), avisa e recarrega. */
+/** Executa uma action, mostra a mensagem de erro do servidor ou a de sucesso e recarrega. */
 function useAcao() {
 	const router = useRouter();
 	const [ocupado, iniciar] = useTransition();
-	const executar = <T,>(acao: () => Promise<T | undefined>, ok: (r: T) => boolean, sucesso: string, erro: string, depois?: () => void) =>
+	const executar = (acao: () => Promise<Resultado<unknown>>, sucesso: string, depois?: () => void) =>
 		iniciar(async () => {
 			const r = await acao();
-			if (!r || !ok(r)) return void toast.error(erro);
+			if (!r.ok) return void toast.error(r.error);
 			toast.success(sucesso);
 			depois?.();
 			router.refresh();
@@ -54,7 +55,7 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 	const [confirmacao, setConfirmacao] = useState<PedidoConfirmacao | null>(null);
 
 	const salvarDescricao = () =>
-		executar(() => servicoServices.atualizar(servico.id, { descricao }), (r) => r.descricao === descricao, 'Descrição salva', 'Não foi possível salvar a descrição.');
+		executar(() => servicoServices.atualizar(servico.id, { descricao }), 'Descrição salva');
 
 	const finalizar = () =>
 		setConfirmacao({
@@ -65,21 +66,20 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 				executar(
 					async () => {
 						// Salva a descrição pendente antes de finalizar.
-						if (descricao !== (servico.descricao ?? '')) await servicoServices.atualizar(servico.id, { descricao });
+						if (descricao !== (servico.descricao ?? '')) {
+							const salvo = await servicoServices.atualizar(servico.id, { descricao });
+							if (!salvo.ok) return { ok: false, error: `A descrição não foi salva: ${salvo.error}` };
+						}
 						return servicoServices.finalizarServico(servico.id);
 					},
-					(r) => r.status === 2,
 					'Serviço finalizado',
-					'Não foi possível finalizar. Confira se o serviço não está pausado.',
 				),
 		});
 
 	const trocarTecnico = () =>
 		executar(
 			() => servicoServices.alterarTecnico(servico.id, { tecnico_id: novoTecnico }),
-			(r) => r.tecnico_id === novoTecnico,
 			'Técnico alterado',
-			'Não foi possível trocar o técnico.',
 			() => setTrocando(false),
 		);
 
@@ -129,7 +129,7 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 					{usuario.tecnico && (
 						<Button
 							size='sm'
-							onClick={() => executar(() => servicoServices.retomarServico(servico.id), (r) => r.status === false, 'Serviço retomado', 'Não foi possível retomar o serviço.')}
+							onClick={() => executar(() => servicoServices.retomarServico(servico.id), 'Serviço retomado')}
 							disabled={ocupado}>
 							<Play /> Retomar
 						</Button>
@@ -185,7 +185,7 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 										variant='ghost'
 										className='size-7 hover:text-destructive'
 										aria-label={`Remover ${m.nome}`}
-										onClick={() => executar(() => servicoServices.removerMaterial(m.id), () => true, 'Material removido', 'Não foi possível remover o material.')}>
+										onClick={() => executar(() => servicoServices.removerMaterial(m.id), 'Material removido')}>
 										<Trash2 />
 									</Button>
 								)}
@@ -232,7 +232,7 @@ function FormMaterial({ servicoId, onFechar }: { servicoId: string; onFechar: ()
 		e.preventDefault();
 		const q = Number(quantidade.replace(',', '.'));
 		if (!nome.trim() || !(q > 0)) return void toast.error('Informe o material e uma quantidade maior que zero.');
-		executar(() => servicoServices.adicionarMaterial(servicoId, { nome: nome.trim(), quantidade: q, medida }), (r) => !!r.id, 'Material adicionado', 'Não foi possível adicionar o material.', onFechar);
+		executar(() => servicoServices.adicionarMaterial(servicoId, { nome: nome.trim(), quantidade: q, medida }), 'Material adicionado', onFechar);
 	};
 	return (
 		<form onSubmit={enviar} className='grid gap-4'>
@@ -276,7 +276,7 @@ function FormPausa({ servicoId, onFechar }: { servicoId: string; onFechar: () =>
 		e.preventDefault();
 		const m = motivo.trim();
 		if (!m) return;
-		executar(() => servicoServices.adicionarSuspensao(servicoId, { motivo: m }), (r) => r.motivo === m, 'Serviço pausado', 'Não foi possível pausar o serviço.', onFechar);
+		executar(() => servicoServices.adicionarSuspensao(servicoId, { motivo: m }), 'Serviço pausado', onFechar);
 	};
 	return (
 		<form onSubmit={enviar} className='grid gap-4'>
@@ -317,9 +317,7 @@ export function Avaliacao({ ordem, servico, usuario }: { ordem: IOrdem; servico:
 	const avaliar = () =>
 		executar(
 			() => servicoServices.avaliarServico(servico.id, { status: resolvido ? 3 : 4, observacao: observacao.trim() }),
-			(r) => r.status === (resolvido ? 3 : 4),
 			resolvido ? 'Obrigado! Chamado concluído.' : 'Avaliação enviada. O chamado voltou para a equipe.',
-			'Não foi possível enviar a avaliação.',
 		);
 
 	return (

@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as ordemServices from './ordem.services';
+import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
@@ -118,7 +119,7 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id });
       const id = (r as ordemServices.IOrdem).id;
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const atualizada = await ordemServices.atualizar(id, { prioridade: 3, tipo_id: '' });
+      const atualizada = dados(await ordemServices.atualizar(id, { prioridade: 3, tipo_id: '' }));
       expect(atualizada).toMatchObject({ prioridade: 3, tipo_id: null });
     });
   });
@@ -220,11 +221,12 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       });
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await ordemServices.atualizar(ordem.id, { prioridade: 4 });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe('Seu perfil não tem permissão para fazer isso.');
 
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const respostaTec = await ordemServices.atualizar(ordem.id, { prioridade: 4 });
+      const respostaTec = dados(await ordemServices.atualizar(ordem.id, { prioridade: 4 }));
       expect(respostaTec.prioridade).toBe(4);
+      expect(erro(await ordemServices.atualizar(ordem.id, { prioridade: 9 }))).toBe('Prioridade inválida.');
     });
   });
 

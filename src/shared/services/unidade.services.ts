@@ -2,7 +2,8 @@
 
 import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
-import { requerPermissao, AcaoNaoAutorizada } from "@/shared/lib/permissao";
+import { requerPermissao } from "@/shared/lib/permissao";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
 
 export interface IUnidade {
@@ -55,9 +56,6 @@ async function buscarTudo(status: string = 'true', pagina: number = 1, limite: n
     }
 }
 
-// Retorno inclui `| undefined` pra refletir honestamente que essas funções
-// já podiam "falhar silenciosamente" na versão fetch original (o .then()
-// do fetch só não deixava o TypeScript enxergar isso através do JSON.parse).
 async function buscarPorId(id: string): Promise<IUnidade | undefined> {
     const usuario = await getUsuarioAtual();
     try {
@@ -69,72 +67,82 @@ async function buscarPorId(id: string): Promise<IUnidade | undefined> {
     }
 }
 
-async function desativar(id: string): Promise<{ message: string } | undefined> {
+const DUPLICADO = 'Já existe uma unidade com esse nome, sigla ou código.';
+
+type DadosUnidade = { nome: string, codigo: string, sigla: string, status: string };
+
+function validaDados({ nome, codigo, sigla }: DadosUnidade) {
+    const limpo = { nome: (nome ?? '').trim(), codigo: (codigo ?? '').trim(), sigla: (sigla ?? '').trim() };
+    if (!limpo.nome) throw new ErroDeNegocio('Informe o nome da unidade.');
+    if (!limpo.sigla) throw new ErroDeNegocio('Informe a sigla da unidade.');
+    if (!limpo.codigo) throw new ErroDeNegocio('Informe o código da unidade.');
+    return limpo;
+}
+
+/** Aponta qual campo repete o de outra unidade (ignorando a própria, na edição). */
+async function verificaDuplicados({ nome, codigo, sigla }: { nome: string, codigo: string, sigla: string }, id?: string) {
+    const outra = async (where: { nome: string } | { sigla: string } | { codigo: string }) => {
+        const achada = await prisma.unidade.findUnique({ where });
+        return achada && achada.id !== id ? achada : null;
+    };
+    const porCodigo = await outra({ codigo });
+    if (porCodigo) throw new ErroDeNegocio(`O código ${codigo} já é da unidade ${porCodigo.sigla}.`);
+    const porSigla = await outra({ sigla });
+    if (porSigla) throw new ErroDeNegocio(`A sigla ${sigla} já está em uso (${porSigla.nome}).`);
+    const porNome = await outra({ nome });
+    if (porNome) throw new ErroDeNegocio(`Já existe uma unidade com esse nome (${porNome.sigla}).`);
+}
+
+async function buscaExistente(id: string) {
+    const unidade = await prisma.unidade.findUnique({ where: { id } });
+    if (!unidade) throw new ErroDeNegocio('Unidade não encontrada. Atualize a página.');
+    return unidade;
+}
+
+async function criar(dados: DadosUnidade): Promise<Resultado<IUnidade>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const unidade = await prisma.unidade.findUnique({ where: { id } });
-        if (!unidade) return undefined;
-        await prisma.unidade.update({ where: { id }, data: { status: false } });
-        return { message: 'Unidade desativada com sucesso.' };
-    } catch {
-        return undefined;
+        const limpo = validaDados(dados);
+        await verificaDuplicados(limpo);
+        return sucesso(await prisma.unidade.create({ data: { ...limpo, status: dados.status === 'true' } }));
+    } catch (erro) {
+        return falha(erro, DUPLICADO);
     }
 }
 
-async function criar({ nome, codigo, sigla, status }: { nome: string, codigo: string, sigla: string, status: string }): Promise<IUnidade | undefined> {
+async function atualizar({ id, ...dados }: DadosUnidade & { id: string }): Promise<Resultado<IUnidade>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        if (await prisma.unidade.findUnique({ where: { codigo } })) throw new AcaoNaoAutorizada('Ja existe uma unidade com o mesmo código');
-        if (await prisma.unidade.findUnique({ where: { nome } })) throw new AcaoNaoAutorizada('Ja existe uma unidade com o mesmo nome');
-        if (await prisma.unidade.findUnique({ where: { sigla } })) throw new AcaoNaoAutorizada('Ja existe uma unidade com a mesmo sigla');
-        const novaUnidade = await prisma.unidade.create({
-            data: { nome, sigla, codigo, status: status === 'true' }
-        });
-        return novaUnidade;
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        const limpo = validaDados(dados);
+        await verificaDuplicados(limpo, id);
+        return sucesso(await prisma.unidade.update({ where: { id }, data: { ...limpo, status: dados.status === 'true' } }));
+    } catch (erro) {
+        return falha(erro, DUPLICADO);
     }
 }
 
-async function atualizar({ id, nome, codigo, sigla, status }: { id: string, nome: string, codigo: string, sigla: string, status: string }): Promise<IUnidade | undefined> {
+async function ativar(id: string): Promise<Resultado<IUnidade>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const unidade = await prisma.unidade.findUnique({ where: { id } });
-        if (!unidade) return undefined;
-        if (nome) {
-            const unidadeNome = await prisma.unidade.findUnique({ where: { nome } });
-            if (unidadeNome && unidadeNome.id !== id) throw new AcaoNaoAutorizada('Já existe uma unidade com o mesmo nome.');
-        }
-        if (sigla) {
-            const unidadeSigla = await prisma.unidade.findUnique({ where: { sigla } });
-            if (unidadeSigla && unidadeSigla.id !== id) throw new AcaoNaoAutorizada('Já existe uma unidade com a mesma sigla.');
-        }
-        if (codigo) {
-            const unidadeCodigo = await prisma.unidade.findUnique({ where: { codigo } });
-            if (unidadeCodigo && unidadeCodigo.id !== id) throw new AcaoNaoAutorizada('Já existe uma unidade com o mesmo código.');
-        }
-        const atualizado = await prisma.unidade.update({
-            where: { id },
-            data: { nome, sigla, codigo, status: status === 'true' }
-        });
-        return atualizado;
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        return sucesso(await prisma.unidade.update({ where: { id }, data: { status: true } }));
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function ativar(id: string): Promise<IUnidade | undefined> {
+async function desativar(id: string): Promise<Resultado<IUnidade>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const unidade = await prisma.unidade.findUnique({ where: { id } });
-        if (!unidade) return undefined;
-        return await prisma.unidade.update({ where: { id }, data: { status: true } });
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        return sucesso(await prisma.unidade.update({ where: { id }, data: { status: false } }));
+    } catch (erro) {
+        return falha(erro);
     }
 }
 

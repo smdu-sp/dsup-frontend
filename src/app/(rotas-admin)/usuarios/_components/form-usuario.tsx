@@ -93,7 +93,7 @@ export function FormUsuario({ usuario, unidades, onFechar, podeDev = false }: { 
 		e.preventDefault();
 		iniciar(async () => {
 			const r = await servico.atualizar(usuario.id, { permissao, atuaComoTecnico: permissao === 'ADM' && atua, ...(unidade ? { unidade_id: unidade } : {}) });
-			if (!r?.id) return setErro('Não foi possível salvar. Tente novamente.');
+			if (!r.ok) return setErro(r.error);
 			toast.success('Usuário atualizado');
 			onFechar();
 			router.refresh();
@@ -134,16 +134,16 @@ export function NovoUsuario({ unidades, onFechar, podeDev = false }: { unidades:
 		setErro(null);
 		iniciar(async () => {
 			const r = await servico.buscarNovo(l);
-			if (r.message) return setErro(r.message);
-			if (r.id) {
-				toast.success('Esse usuário já existia e foi reativado.');
+			if (!r.ok) return setErro(r.error);
+			if (r.data.reativado) {
+				toast.success(`${r.data.nome} já tinha cadastro e foi reativado.`);
 				onFechar();
 				router.refresh();
 				return;
 			}
-			if (!r.email) return setErro('Login não encontrado na rede da SMUL. Confira se foi digitado certo (ex.: d123456).');
-			setAchado({ nome: r.nome ?? '', email: r.email });
-			setUnidade(r.unidade_id ?? '');
+			if (!r.data.email) return setErro('Esse login não tem e-mail cadastrado na rede; não é possível cadastrá-lo.');
+			setAchado({ nome: r.data.nome, email: r.data.email });
+			setUnidade(r.data.unidade_id ?? '');
 		});
 	}
 
@@ -152,7 +152,7 @@ export function NovoUsuario({ unidades, onFechar, podeDev = false }: { unidades:
 		if (!achado) return;
 		iniciar(async () => {
 			const r = await servico.criar({ login: login.trim().toLowerCase(), nome: achado.nome, email: achado.email, permissao, atuaComoTecnico: permissao === 'ADM' && atua, unidade_id: unidade || undefined });
-			if (!r?.id) return setErro('Não foi possível cadastrar. Confira se o login ou o e-mail já não estão em uso.');
+			if (!r.ok) return setErro(r.error);
 			toast.success('Usuário cadastrado');
 			onFechar();
 			router.refresh();

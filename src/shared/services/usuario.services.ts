@@ -4,8 +4,9 @@ import { $Enums } from "@prisma/client";
 import { prisma } from "@/shared/lib/prisma";
 import { prismaSgu } from "@/shared/lib/prisma-sgu";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
-import { requerPermissao, AcaoNaoAutorizada } from "@/shared/lib/permissao";
+import { requerPermissao, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { IUnidade } from "./unidade.services";
 
 export interface IUsuario {
@@ -126,19 +127,33 @@ async function buscarPorId(id: string): Promise<IUsuario> {
     }
 }
 
-async function autorizar(id: string): Promise<{ autorizado: boolean }> {
+async function buscaExistente(id: string) {
+    const usuario = await prisma.usuario.findUnique({ where: { id } });
+    if (!usuario) throw new ErroDeNegocio('Usuário não encontrado. Atualize a página.');
+    return usuario;
+}
+
+async function verificaUnidade(unidade_id: string | undefined) {
+    if (!unidade_id) return;
+    const unidade = await prisma.unidade.findUnique({ where: { id: unidade_id } });
+    if (!unidade) throw new ErroDeNegocio('Unidade não encontrada. Atualize a página.');
+    if (!unidade.status) throw new ErroDeNegocio(`A unidade ${unidade.sigla} está desativada.`);
+}
+
+/** Reativa um usuário desativado (status 1). */
+async function autorizar(id: string): Promise<Resultado<IUsuario>> {
     const usuarioAtual = await getUsuarioAtual();
     try {
         requerPermissao(usuarioAtual, ['ADM']);
+        await buscaExistente(id);
         const autorizado = await prisma.usuario.update({ where: { id }, data: { status: 1 } });
-        if (autorizado && autorizado.status === 1) return { autorizado: true };
-        return undefined as unknown as { autorizado: boolean };
-    } catch {
-        return undefined as unknown as { autorizado: boolean };
+        return sucesso(autorizado as unknown as IUsuario);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function criar(data: ICreateUsuario): Promise<IUsuario> {
+async function criar(data: ICreateUsuario): Promise<Resultado<IUsuario>> {
     const criador = await getUsuarioAtual();
     try {
         // Fix: era @Permissoes('SUP', 'ADM') no Nest — 'SUP' não existe no
@@ -146,12 +161,14 @@ async function criar(data: ICreateUsuario): Promise<IUsuario> {
         // passavam. Removida a referência morta.
         requerPermissao(criador, ['ADM']);
 
-        if (await prisma.usuario.findUnique({ where: { login: data.login } })) {
-            throw new AcaoNaoAutorizada('Login já cadastrado.');
-        }
-        if (await prisma.usuario.findUnique({ where: { email: data.email } })) {
-            throw new AcaoNaoAutorizada('Email já cadastrado.');
-        }
+        const login = (data.login ?? '').trim().toLowerCase();
+        const email = (data.email ?? '').trim();
+        if (!login) throw new ErroDeNegocio('Informe o login de rede.');
+        if (!data.nome?.trim()) throw new ErroDeNegocio('Informe o nome.');
+        if (!email) throw new ErroDeNegocio('Esse login não tem e-mail na rede; não é possível cadastrar.');
+        if (!Object.keys($Enums.Permissao).includes(data.permissao)) throw new ErroDeNegocio('Perfil inválido.');
+        if (await prisma.usuario.findUnique({ where: { login } })) throw new ErroDeNegocio(`O login ${login} já está cadastrado.`);
+        if (await prisma.usuario.findUnique({ where: { email } })) throw new ErroDeNegocio(`O e-mail ${email} já é de outro usuário.`);
 
         let permissao = data.permissao as $Enums.Permissao;
         if (criador.permissao !== 'DEV') {
@@ -159,9 +176,10 @@ async function criar(data: ICreateUsuario): Promise<IUsuario> {
         }
 
         let unidade_id = data.unidade_id;
+        await verificaUnidade(unidade_id);
         if (!unidade_id) {
             const usuario_sgu = await prismaSgu.tblUsuarios.findFirst({
-                where: { cpRF: { startsWith: data.login.substring(1) } },
+                where: { cpRF: { startsWith: login.substring(1) } },
             });
             if (usuario_sgu) {
                 const unidade = await prisma.unidade.findUnique({ where: { codigo: usuario_sgu.cpUnid as string } });
@@ -171,27 +189,30 @@ async function criar(data: ICreateUsuario): Promise<IUsuario> {
 
         const usuario = await prisma.usuario.create({
             data: {
-                nome: data.nome,
-                login: data.login,
-                email: data.email,
+                nome: data.nome.trim(),
+                login,
+                email,
                 permissao,
                 ...(data.atuaComoTecnico !== undefined && { atuaComoTecnico: data.atuaComoTecnico }),
                 ...(unidade_id ? { unidade_id } : {}),
             },
         });
-        return usuario as unknown as IUsuario;
-    } catch {
-        return undefined as unknown as IUsuario;
+        return sucesso(usuario as unknown as IUsuario);
+    } catch (erro) {
+        return falha(erro, 'Já existe um usuário com esse login ou e-mail.');
     }
 }
 
-async function atualizar(id: string, data: IUpdateUsuario): Promise<IUsuario> {
+async function atualizar(id: string, data: IUpdateUsuario): Promise<Resultado<IUsuario>> {
     const usuarioLogado = await getUsuarioAtual();
     try {
-        if (!usuarioLogado) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuarioLogado) throw new AcaoNaoAutorizada(SEM_SESSAO);
         if (['TEC', 'USR'].includes(usuarioLogado.permissao) && id !== usuarioLogado.id) {
-            throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+            throw new AcaoNaoAutorizada('Você só pode alterar o seu próprio cadastro.');
         }
+        const atual = await buscaExistente(id);
+        if (data.permissao && !Object.keys($Enums.Permissao).includes(data.permissao)) throw new ErroDeNegocio('Perfil inválido.');
+        if (data.unidade_id !== atual.unidade_id) await verificaUnidade(data.unidade_id);
         const atualizacao: { permissao?: $Enums.Permissao; atuaComoTecnico?: boolean; status?: number; unidade_id?: string } = {
             ...(data.status !== undefined && { status: data.status }),
             ...(data.unidade_id !== undefined && { unidade_id: data.unidade_id }),
@@ -203,20 +224,22 @@ async function atualizar(id: string, data: IUpdateUsuario): Promise<IUsuario> {
             atualizacao.permissao = validaPermissaoCriador(data.permissao as $Enums.Permissao, usuarioLogado.permissao as $Enums.Permissao);
         }
         const usuarioAtualizado = await prisma.usuario.update({ where: { id }, data: atualizacao });
-        return usuarioAtualizado as unknown as IUsuario;
-    } catch {
-        return undefined as unknown as IUsuario;
+        return sucesso(usuarioAtualizado as unknown as IUsuario);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function desativar(id: string): Promise<{ desativado: boolean }> {
+async function desativar(id: string): Promise<Resultado<IUsuario>> {
     const usuarioAtual = await getUsuarioAtual();
     try {
         requerPermissao(usuarioAtual, ['ADM']);
-        await prisma.usuario.update({ where: { id }, data: { status: 2 } });
-        return { desativado: true };
-    } catch {
-        return undefined as unknown as { desativado: boolean };
+        if (id === usuarioAtual.id) throw new ErroDeNegocio('Você não pode desativar o seu próprio usuário.');
+        await buscaExistente(id);
+        const desativado = await prisma.usuario.update({ where: { id }, data: { status: 2 } });
+        return sucesso(desativado as unknown as IUsuario);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
@@ -235,18 +258,28 @@ async function validaUsuario(): Promise<IUsuario> {
     return { ...usuario, unidade } as unknown as IUsuario;
 }
 
-async function buscarNovo(login: string): Promise<{ id?: string, login?: string, nome?: string, email?: string, unidade_id?: string, message?: string }> {
+export type UsuarioEncontrado =
+    | { reativado: true; nome: string }
+    | { reativado: false; login: string; nome: string; email: string; unidade_id?: string };
+
+/**
+ * Procura um login para cadastro: se já existe e está desativado, reativa;
+ * senão busca nome/e-mail no LDAP e a unidade no SGU.
+ */
+async function buscarNovo(login: string): Promise<Resultado<UsuarioEncontrado>> {
     const usuarioAtual = await getUsuarioAtual();
     try {
         requerPermissao(usuarioAtual, ['ADM']);
+        login = (login ?? '').trim().toLowerCase();
+        if (!login) throw new ErroDeNegocio('Informe o login de rede.');
 
         const usuarioExiste = await prisma.usuario.findUnique({ where: { login } });
         if (usuarioExiste && usuarioExiste.status === 1) {
-            return { message: 'Usuário já cadastrado.' };
+            throw new ErroDeNegocio(`${usuarioExiste.nome} já está cadastrado e ativo.`);
         }
-        if (usuarioExiste && usuarioExiste.status !== 1) {
-            const usuarioReativado = await prisma.usuario.update({ where: { id: usuarioExiste.id }, data: { status: 1 } });
-            return usuarioReativado as unknown as IUsuario;
+        if (usuarioExiste) {
+            await prisma.usuario.update({ where: { id: usuarioExiste.id }, data: { status: 1 } });
+            return sucesso({ reativado: true, nome: usuarioExiste.nome });
         }
 
         const rf = login.substring(1);
@@ -257,19 +290,24 @@ async function buscarNovo(login: string): Promise<{ id?: string, login?: string,
             unidade_id = unidade ? unidade.id : '';
         }
 
-        const ldap_fetch = await fetch(`${process.env.SMUL_AUTH_URL}auth/ldap/buscar-por-login/${login}?secretarias=SMUL`);
-        // Objeto vazio (não undefined): todos os campos do retorno são
-        // opcionais e o caller acessa .message/.id/.email direto sem
-        // checar se o objeto inteiro existe.
-        if (ldap_fetch.status !== 200) return {};
-        const usuario_ldap = await ldap_fetch.json();
-
-        if (unidade_id !== '') {
-            return { login, nome: usuario_ldap.nome, email: usuario_ldap.email, unidade_id };
+        let ldap_fetch: Response;
+        try {
+            ldap_fetch = await fetch(`${process.env.SMUL_AUTH_URL}auth/ldap/buscar-por-login/${encodeURIComponent(login)}?secretarias=SMUL`);
+        } catch (erro) {
+            console.error(erro);
+            throw new ErroDeNegocio('Não foi possível consultar a rede (LDAP) agora. Tente novamente em instantes.');
         }
-        return { login, nome: usuario_ldap.nome, email: usuario_ldap.email };
-    } catch {
-        return {};
+        if (ldap_fetch.status === 404) throw new ErroDeNegocio(`O login ${login} não foi encontrado na rede da SMUL.`);
+        if (ldap_fetch.status !== 200) {
+            console.error('LDAP respondeu', ldap_fetch.status);
+            throw new ErroDeNegocio('A consulta à rede (LDAP) falhou. Tente novamente em instantes.');
+        }
+        const usuario_ldap = await ldap_fetch.json();
+        if (!usuario_ldap?.nome) throw new ErroDeNegocio(`O login ${login} não foi encontrado na rede da SMUL.`);
+
+        return sucesso({ reativado: false, login, nome: usuario_ldap.nome, email: usuario_ldap.email ?? '', ...(unidade_id && { unidade_id }) });
+    } catch (erro) {
+        return falha(erro);
     }
 }
 

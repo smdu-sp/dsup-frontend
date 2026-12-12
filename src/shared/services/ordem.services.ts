@@ -3,10 +3,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
-import { requerPermissao, AcaoNaoAutorizada } from "@/shared/lib/permissao";
+import { requerPermissao, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
 import { registrarAbertura } from "@/shared/lib/historico";
-import { ErroDeNegocio } from "@/shared/lib/resultado";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { PENDENTE, resolveClassificacao } from "@/shared/lib/classificacao";
 import { IUnidade } from "./unidade.services";
 import { IUsuario } from "./usuario.services";
@@ -81,7 +81,7 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
 ): Promise<IPaginadoOrdem> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
         [pagina, limite] = verificaPagina(pagina, limite);
         const searchParams = {
             // Fix: status vindo faltando/NaN não é mais tratado como filtro
@@ -134,7 +134,7 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
 async function buscarPorId(id: string): Promise<IOrdem> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
         const ordem = await prisma.ordem.findUnique({
             where: {
                 id,
@@ -192,7 +192,7 @@ export interface INovaOrdem {
 async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> {
     const solicitante = await getUsuarioAtual();
     try {
-        if (!solicitante) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!solicitante) throw new AcaoNaoAutorizada(SEM_SESSAO);
         const unidade = await prisma.unidade.findUnique({ where: { id: ordemDto.unidade_id ?? '' } });
         if (!unidade) throw new ErroDeNegocio('Informe a unidade.');
         if (ordemDto.tipo_id) {
@@ -250,7 +250,7 @@ async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> 
     }
 }
 
-async function atualizar(id: string, ordemDto: { prioridade?: number, tipo_id?: string }): Promise<IOrdem> {
+async function atualizar(id: string, ordemDto: { prioridade?: number, tipo_id?: string }): Promise<Resultado<IOrdem>> {
     const usuario = await getUsuarioAtual();
     try {
         // Fix: PATCH /ordens/atualizar não checava permissão nenhuma no Nest
@@ -259,31 +259,35 @@ async function atualizar(id: string, ordemDto: { prioridade?: number, tipo_id?: 
         // é quem a própria UI mostra o controle de prioridade pra.
         requerPermissao(usuario, ['DEV', 'ADM', 'TEC']);
         const ordem = await prisma.ordem.findUnique({ where: { id } });
-        if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada');
+        if (!ordem) throw new ErroDeNegocio('Chamado não encontrado. Atualize a página.');
+        if (ordem.status === 4) throw new ErroDeNegocio('Este chamado já foi concluído e não pode mais ser alterado.');
+        if (ordemDto.prioridade !== undefined && ![1, 2, 3, 4].includes(Number(ordemDto.prioridade))) {
+            throw new ErroDeNegocio('Prioridade inválida.');
+        }
         // A tela antiga manda tipo_id '' quando o chamado é do catálogo novo
         // (sem tipo): isso não deve apagar nem tentar gravar um tipo vazio.
         if (!ordemDto.tipo_id) delete ordemDto.tipo_id;
         if (ordemDto.tipo_id) {
             const tipoChamado = await prisma.tipoChamado.findUnique({ where: { id: ordemDto.tipo_id } });
-            if (!tipoChamado) throw new AcaoNaoAutorizada('Tipo de chamado não encontrado');
+            if (!tipoChamado) throw new ErroDeNegocio('Tipo de chamado não encontrado. Atualize a página.');
         }
         const atualizada = await prisma.ordem.update({
             where: { id },
             data: {
-                ...(ordemDto.prioridade !== undefined && { prioridade: ordemDto.prioridade }),
+                ...(ordemDto.prioridade !== undefined && { prioridade: Number(ordemDto.prioridade) }),
                 ...(ordemDto.tipo_id !== undefined && { tipo_id: ordemDto.tipo_id }),
             },
         });
-        return atualizada as unknown as IOrdem;
-    } catch {
-        return undefined as unknown as IOrdem;
+        return sucesso(atualizada as unknown as IOrdem);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
 async function retornaPainel(): Promise<{ abertos: number, naoAtribuidos: number, concluidos: number }> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
         const abertos = usuario.permissao === 'USR'
             ? await prisma.ordem.count({ where: { AND: [{ OR: [{ status: 2 }, { status: 1 }] }, { solicitante_id: usuario.id }] } })
             : await prisma.ordem.count({ where: { status: 2 } });

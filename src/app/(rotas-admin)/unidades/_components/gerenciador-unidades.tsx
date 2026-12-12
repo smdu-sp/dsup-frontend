@@ -47,7 +47,7 @@ export function GerenciadorUnidades({ unidades }: { unidades: Unidade[] }) {
 			confirmar: () =>
 				iniciar(async () => {
 					const r = u.status ? await servico.desativar(u.id) : await servico.ativar(u.id);
-					if (!r) return void toast.error('Não foi possível alterar a unidade. Tente novamente.');
+					if (!r.ok) return void toast.error(r.error);
 					toast.success(u.status ? 'Unidade desativada' : 'Unidade reativada');
 					router.refresh();
 				}),
@@ -146,7 +146,7 @@ function FormUnidade({ unidade, onFechar }: { unidade: Unidade | null; onFechar:
 		if (!dados.nome || !dados.sigla || !dados.codigo) return setErro('Preencha nome, sigla e código.');
 		iniciar(async () => {
 			const r = unidade ? await servico.atualizar({ id: unidade.id, ...dados }) : await servico.criar(dados);
-			if (!r) return setErro('Não foi possível salvar. Confira se nome, sigla e código não repetem os de outra unidade.');
+			if (!r.ok) return setErro(r.error);
 			toast.success(unidade ? 'Unidade atualizada' : 'Unidade criada');
 			onFechar();
 			router.refresh();

@@ -78,7 +78,7 @@ export function ListaUsuarios({ usuarios, total, filtro, ehDev, unidades }: {
 						confirmar: () =>
 							iniciar(async () => {
 								const r = await servico.desativar(u.id);
-								if (!r?.desativado) return void toast.error('Não foi possível desativar o usuário.');
+								if (!r.ok) return void toast.error(r.error);
 								toast.success('Usuário desativado');
 								atualizar();
 							}),
@@ -90,7 +90,7 @@ export function ListaUsuarios({ usuarios, total, filtro, ehDev, unidades }: {
 						confirmar: () =>
 							iniciar(async () => {
 								const r = await servico.autorizar(u.id);
-								if (!r?.autorizado) return void toast.error('Não foi possível reativar o usuário.');
+								if (!r.ok) return void toast.error(r.error);
 								toast.success('Usuário reativado');
 								atualizar();
 							}),

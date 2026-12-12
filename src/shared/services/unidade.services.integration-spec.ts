@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as unidadeServices from './unidade.services';
+import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
@@ -23,21 +24,23 @@ describe('unidade.services (integração, porta do Nest para Prisma direto)', ()
     it('ADM cria uma unidade', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const criada = await unidadeServices.criar({ nome: 'Unidade Nova', sigla: 'UN', codigo: '002', status: 'true' });
-      expect(criada?.status).toBe(true);
+      expect(dados(criada).status).toBe(true);
     });
 
     it('recusa código, nome ou sigla duplicados', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const codigoDup = await unidadeServices.criar({ nome: 'Outra', sigla: 'OU', codigo: seed.unidade.codigo, status: 'true' });
-      expect(codigoDup).toBeUndefined();
+      expect(erro(codigoDup)).toBe(`O código ${seed.unidade.codigo} já é da unidade ${seed.unidade.sigla}.`);
       const nomeDup = await unidadeServices.criar({ nome: seed.unidade.nome, sigla: 'OU2', codigo: '003', status: 'true' });
-      expect(nomeDup).toBeUndefined();
+      expect(erro(nomeDup)).toMatch(/Já existe uma unidade com esse nome/);
+      const siglaDup = await unidadeServices.criar({ nome: 'Mais uma', sigla: seed.unidade.sigla, codigo: '005', status: 'true' });
+      expect(erro(siglaDup)).toMatch(/A sigla .* já está em uso/);
     });
 
     it('TEC/USR não podem criar unidade', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await unidadeServices.criar({ nome: 'Bloqueada', sigla: 'BL', codigo: '004', status: 'true' });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe('Seu perfil não tem permissão para fazer isso.');
     });
   });
 
@@ -78,7 +81,7 @@ describe('unidade.services (integração, porta do Nest para Prisma direto)', ()
       const resposta = await unidadeServices.atualizar({
         id: seed.unidade.id, nome: 'Unidade Renomeada', sigla: seed.unidade.sigla, codigo: seed.unidade.codigo, status: 'true',
       });
-      expect(resposta?.nome).toBe('Unidade Renomeada');
+      expect(dados(resposta).nome).toBe('Unidade Renomeada');
     });
   });
 
@@ -86,13 +89,13 @@ describe('unidade.services (integração, porta do Nest para Prisma direto)', ()
     it('desativa e reativa a unidade', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const desativado = await unidadeServices.desativar(seed.unidade.id);
-      expect(desativado).toBeTruthy();
+      expect(dados(desativado).status).toBe(false);
 
       const emBanco = await prisma.unidade.findUnique({ where: { id: seed.unidade.id } });
       expect(emBanco?.status).toBe(false);
 
       const ativado = await unidadeServices.ativar(seed.unidade.id);
-      expect(ativado?.status).toBe(true);
+      expect(dados(ativado).status).toBe(true);
     });
   });
 });

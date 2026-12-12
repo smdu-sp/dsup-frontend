@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as servicoServices from './servico.services';
+import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
@@ -37,7 +38,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
   describe('histórico de status (base do TMA no painel)', () => {
     it('grava cada transição: atribuição (1→2), finalização (2→3) e avaliação (3→4)', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const servico = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      const servico = dados(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 }));
       await servicoServices.finalizarServico(servico.id);
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'ok' });
@@ -49,7 +50,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
 
     it('avaliação recusada devolve o chamado para Aberto (3→1) e registra', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const servico = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      const servico = dados(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 }));
       await servicoServices.finalizarServico(servico.id);
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       await servicoServices.avaliarServico(servico.id, { status: 4, observacao: 'não resolveu' });
@@ -60,7 +61,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
 
     it('operação recusada não grava histórico', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
-      await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      expect(erro(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 }))).toMatch(/Só técnicos podem assumir/);
       expect(await prisma.historicoStatus.count({ where: { ordem_id: ordemId } })).toBe(0);
     });
   });
@@ -68,7 +69,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
   describe('criar (atribuir chamado)', () => {
     it('TEC se auto-atribui (tecnico_id omitido)', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const resposta = await servicoServices.criar({ ordem_id: ordemId, prioridade: 2 });
+      const resposta = dados(await servicoServices.criar({ ordem_id: ordemId, prioridade: 2 }));
       expect(resposta.tecnico_id).toBe(seed.tec.id);
 
       const ordem = await prisma.ordem.findUnique({ where: { id: ordemId } });
@@ -78,20 +79,32 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
 
     it('ADM atribui um técnico específico', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
-      const resposta = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1, tecnico_id: seed.tec.id });
+      const resposta = dados(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1, tecnico_id: seed.tec.id }));
       expect(resposta.tecnico_id).toBe(seed.tec.id);
     });
 
     it('recusa atribuir a um usuário que não é TEC', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const resposta = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1, tecnico_id: seed.usr.id });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/não está cadastrado como técnico/);
     });
 
     it('USR não-técnico não consegue se auto-atribuir', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/Só técnicos podem assumir/);
+    });
+
+    it('recusa assumir um chamado que já está em atendimento', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      dados(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 }));
+      expect(erro(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 }))).toMatch(/já está em atendimento/);
+      expect(await prisma.servico.count({ where: { ordem_id: ordemId } })).toBe(1);
+    });
+
+    it('TEC não atribui o chamado a outra pessoa', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      expect(erro(await servicoServices.criar({ ordem_id: ordemId, prioridade: 1, tecnico_id: seed.adm.id }))).toMatch(/não tem permissão/);
     });
   });
 
@@ -101,11 +114,11 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
 
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const respostaUsr = await servicoServices.atualizar(servico.id, { descricao: 'Tentando de fora' });
-      expect(respostaUsr).toBeUndefined();
+      expect(erro(respostaUsr)).toMatch(/não tem permissão/);
 
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const respostaDono = await servicoServices.atualizar(servico.id, { descricao: 'Troquei a tomada' });
-      expect(respostaDono.descricao).toBe('Troquei a tomada');
+      expect(dados(respostaDono).descricao).toBe('Troquei a tomada');
     });
   });
 
@@ -113,7 +126,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
     it('o técnico dono finaliza o próprio serviço', async () => {
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
-      const resposta = await servicoServices.finalizarServico(servico.id);
+      const resposta = dados(await servicoServices.finalizarServico(servico.id));
       expect(resposta.status).toBe(2);
 
       const ordem = await prisma.ordem.findUnique({ where: { id: ordemId } });
@@ -127,7 +140,14 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: outroTec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const resposta = await servicoServices.finalizarServico(servico.id);
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe('Só o técnico responsável pelo atendimento pode fazer isso.');
+    });
+
+    it('não finaliza com o atendimento pausado e explica o motivo', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      dados(await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Aguardando peça' }));
+      expect(erro(await servicoServices.finalizarServico(servico.id))).toMatch(/pausado. Retome/);
     });
   });
 
@@ -135,8 +155,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
     it('solicitante da própria unidade avalia como resolvido (status 3) e a ordem vira concluída (4)', async () => {
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
-      const resposta = await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'Resolvido, obrigado!' });
-      expect(resposta).toBeTruthy();
+      dados(await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'Resolvido, obrigado!' }));
 
       const ordem = await prisma.ordem.findUnique({ where: { id: ordemId } });
       expect(ordem?.status).toBe(4);
@@ -149,8 +168,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
 
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
       mockedGetUsuarioAtual.mockResolvedValue(solicitanteAtualizado);
-      const resposta = await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'Resolvido' });
-      expect(resposta).toBeTruthy();
+      dados(await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'Resolvido' }));
     });
 
     it('usuário de outra unidade (não-ATIC) não pode avaliar', async () => {
@@ -161,17 +179,24 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
       mockedGetUsuarioAtual.mockResolvedValue(usrOutraUnidade);
       const resposta = await servicoServices.avaliarServico(servico.id, { status: 3, observacao: '' });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/Só o solicitante ou alguém da unidade/);
     });
 
     it('ADM pode avaliar mesmo sem ser da unidade da ordem (só USR/TEC são restritos por unidade)', async () => {
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
-      const resposta = await servicoServices.avaliarServico(servico.id, { status: 4, observacao: 'Não resolveu' });
-      expect(resposta).toBeTruthy();
+      dados(await servicoServices.avaliarServico(servico.id, { status: 4, observacao: 'Não resolveu' }));
 
       const ordem = await prisma.ordem.findUnique({ where: { id: ordemId } });
       expect(ordem?.status).toBe(1);
+    });
+
+    it('rejeitar exige comentário, e não se avalia duas vezes', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 2 } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      expect(erro(await servicoServices.avaliarServico(servico.id, { status: 4, observacao: '  ' }))).toMatch(/Conte o que ainda não está certo/);
+      dados(await servicoServices.avaliarServico(servico.id, { status: 3, observacao: '' }));
+      expect(erro(await servicoServices.avaliarServico(servico.id, { status: 3, observacao: '' }))).toMatch(/já foi avaliado/);
     });
   });
 
@@ -180,13 +205,11 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
 
-      const suspenso = await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Aguardando material' });
-      expect(suspenso).toBeTruthy();
+      dados(await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Aguardando material' }));
       const servicoSuspenso = await prisma.servico.findUnique({ where: { id: servico.id } });
       expect(servicoSuspenso?.status).toBe(5);
 
-      const retomado = await servicoServices.retomarServico(servico.id);
-      expect(retomado).toBeTruthy();
+      dados(await servicoServices.retomarServico(servico.id));
       const servicoRetomado = await prisma.servico.findUnique({ where: { id: servico.id } });
       expect(servicoRetomado?.status).toBe(1);
     });
@@ -198,7 +221,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: outroTec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const resposta = await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Tentando de outro' });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/Só o técnico responsável/);
     });
   });
 
@@ -207,11 +230,17 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
 
-      const adicionado = await servicoServices.adicionarMaterial(servico.id, { nome: 'Tomada', quantidade: 2, medida: 'un' });
+      const adicionado = dados(await servicoServices.adicionarMaterial(servico.id, { nome: 'Tomada', quantidade: 2, medida: 'un' }));
       expect(adicionado.id).toBeTruthy();
 
-      const removido = await servicoServices.removerMaterial(adicionado.id);
-      expect(removido.status).toBe(true);
+      dados(await servicoServices.removerMaterial(adicionado.id));
+      expect(erro(await servicoServices.removerMaterial(adicionado.id))).toMatch(/já foi removido/);
+    });
+
+    it('recusa quantidade inválida com mensagem clara', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      expect(erro(await servicoServices.adicionarMaterial(servico.id, { nome: 'Cano', quantidade: 0, medida: 'm' }))).toMatch(/maior que zero/);
     });
   });
 
@@ -223,7 +252,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
 
-      const resposta = await servicoServices.alterarTecnico(servico.id, { tecnico_id: novoTec.id });
+      const resposta = dados(await servicoServices.alterarTecnico(servico.id, { tecnico_id: novoTec.id }));
       expect(resposta.tecnico_id).toBe(novoTec.id);
 
       const historico = await prisma.historicoTecnico.findMany({ where: { servico_id: servico.id } });
@@ -237,14 +266,14 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await servicoServices.alterarTecnico(servico.id, { tecnico_id: seed.adm.id });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/não tem permissão/);
     });
 
     it('recusa técnico inativo', async () => {
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const resposta = await servicoServices.alterarTecnico(servico.id, { tecnico_id: seed.tecInativo.id });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/desativado/);
     });
 
     it('recusa alterar serviço já finalizado', async () => {
@@ -254,7 +283,7 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId, status: 3 } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const resposta = await servicoServices.alterarTecnico(servico.id, { tecnico_id: outroTec.id });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toMatch(/já foi finalizado/);
     });
   });
 });

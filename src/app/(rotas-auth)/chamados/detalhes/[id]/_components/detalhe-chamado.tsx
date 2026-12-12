@@ -151,7 +151,7 @@ function Gestao({ ordem, tipos }: { ordem: IOrdem; tipos: { id: string; nome: st
 	const salvar = () =>
 		iniciar(async () => {
 			const r = await ordemServices.atualizar(ordem.id, { prioridade: Number(prioridade), ...(ordem.tipo_id ? { tipo_id: tipo } : {}) });
-			if (!r) return void toast.error('Não foi possível salvar. Tente novamente.');
+			if (!r.ok) return void toast.error(r.error);
 			toast.success('Chamado atualizado');
 			router.refresh();
 		});

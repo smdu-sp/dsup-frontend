@@ -3,6 +3,7 @@
 import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao } from "@/shared/lib/permissao";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 
 export interface IChamadoPeriodoAno {
     Finalizado: string;
@@ -26,7 +27,7 @@ export interface IChamadoPeriodoAno {
     'Observações': string;
 }
 
-async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: number = 2024): Promise<IChamadoPeriodoAno[]> {
+async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: number = 2024): Promise<Resultado<IChamadoPeriodoAno[]>> {
     const usuario = await getUsuarioAtual();
     try {
         // Fix: era @Permissoes('SUP', 'ADM') no Nest — 'SUP' não existe no
@@ -39,7 +40,7 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
 
         if (!ano_fim) ano_fim = ano_inicio;
         if (ano_inicio > ano_fim || ano_inicio < 2024 || ano_fim < 2024) {
-            throw new Error('Ano de início deve ser maior ou igual a 2024 e menor ou igual ao ano de fim');
+            throw new ErroDeNegocio('O ano inicial deve ser 2024 ou depois, e não pode ser maior que o ano final.');
         }
 
         const chamados = await prisma.ordem.findMany({
@@ -74,7 +75,7 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
             },
         });
 
-        return chamados.map((chamado) => ({
+        return sucesso(chamados.map((chamado) => ({
             Finalizado: chamado.status === 4 ? 'Sim' : 'Não',
             '#': chamado.id,
             Prioridade: prioridades[chamado.prioridade],
@@ -97,9 +98,9 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
                 ? new Date(chamado.servicos[0].data_fim).toLocaleDateString().split('T')[0]
                 : '',
             'Observações': chamado.observacoes,
-        })) as unknown as IChamadoPeriodoAno[];
-    } catch {
-        return undefined as unknown as IChamadoPeriodoAno[];
+        })) as unknown as IChamadoPeriodoAno[]);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 

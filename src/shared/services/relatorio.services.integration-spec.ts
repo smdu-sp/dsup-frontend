@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as relatorioServices from './relatorio.services';
+import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
@@ -33,7 +34,7 @@ describe('relatorio.services (integração, porta do Nest para Prisma direto)', 
       });
 
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
-      const resposta = await relatorioServices.listarChamadosPeriodoAno(2024, 2024);
+      const resposta = dados(await relatorioServices.listarChamadosPeriodoAno(2024, 2024));
       expect(resposta).toHaveLength(1);
       expect(resposta[0]['#']).toBe(ordem.id);
       expect(resposta[0].Tipo).toBe(seed.tipoChamado.nome);
@@ -44,7 +45,12 @@ describe('relatorio.services (integração, porta do Nest para Prisma direto)', 
     it('TEC/USR não podem acessar (fix: era @Permissoes(SUP,ADM) morto, agora só ADM)', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await relatorioServices.listarChamadosPeriodoAno(2024, 2024);
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe('Seu perfil não tem permissão para fazer isso.');
+    });
+
+    it('explica quando o período é inválido', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      expect(erro(await relatorioServices.listarChamadosPeriodoAno(2026, 2025))).toMatch(/não pode ser maior que o ano final/);
     });
   });
 });

@@ -45,7 +45,7 @@ export function GerenciadorTipos({ tipos }: { tipos: Tipo[] }) {
 			confirmar: () =>
 				iniciar(async () => {
 					const r = t.status ? await servico.desativar(t.id) : await servico.ativar(t.id);
-					if (!r) return void toast.error('Não foi possível alterar o tipo. Tente novamente.');
+					if (!r.ok) return void toast.error(r.error);
 					toast.success(t.status ? 'Tipo desativado' : 'Tipo reativado');
 					router.refresh();
 				}),
@@ -131,7 +131,7 @@ function FormTipo({ tipo, onFechar }: { tipo: Tipo | null; onFechar: () => void 
 		if (!dados.nome) return setErro('Informe o nome.');
 		iniciar(async () => {
 			const r = tipo ? await servico.atualizar({ id: tipo.id, ...dados }) : await servico.criar(dados);
-			if (!r) return setErro('Não foi possível salvar. Confira se já não existe um tipo com esse nome.');
+			if (!r.ok) return setErro(r.error);
 			toast.success(tipo ? 'Tipo atualizado' : 'Tipo criado');
 			onFechar();
 			router.refresh();

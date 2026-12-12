@@ -2,7 +2,8 @@
 
 import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
-import { requerPermissao, AcaoNaoAutorizada } from "@/shared/lib/permissao";
+import { requerPermissao } from "@/shared/lib/permissao";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
 
 export interface ITipoChamado {
@@ -59,62 +60,66 @@ async function buscarPorId(id: string): Promise<ITipoChamado | undefined> {
     }
 }
 
-async function criar({ nome, cor, status }: { nome: string, cor: string, status: string }): Promise<ITipoChamado | undefined> {
+const DUPLICADO = 'Já existe um tipo de chamado com esse nome.';
+
+function validaNome(nome: string): string {
+    const limpo = (nome ?? '').trim();
+    if (!limpo) throw new ErroDeNegocio('Informe o nome do tipo.');
+    if (limpo.length > 191) throw new ErroDeNegocio('Nome muito longo.');
+    return limpo;
+}
+
+async function buscaExistente(id: string) {
+    const tipo = await prisma.tipoChamado.findUnique({ where: { id } });
+    if (!tipo) throw new ErroDeNegocio('Tipo de chamado não encontrado. Atualize a página.');
+    return tipo;
+}
+
+async function criar({ nome, cor, status }: { nome: string, cor: string, status: string }): Promise<Resultado<ITipoChamado>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        if (await prisma.tipoChamado.findUnique({ where: { nome } })) throw new AcaoNaoAutorizada('Já existe um tipo de chamado com o mesmo nome.');
-        const novoTipo = await prisma.tipoChamado.create({
-            data: { nome, cor, status: status === 'true' }
-        });
-        return novoTipo;
-    } catch {
-        return undefined;
+        nome = validaNome(nome);
+        if (await prisma.tipoChamado.findUnique({ where: { nome } })) throw new ErroDeNegocio(DUPLICADO);
+        return sucesso(await prisma.tipoChamado.create({ data: { nome, cor, status: status === 'true' } }));
+    } catch (erro) {
+        return falha(erro, DUPLICADO);
     }
 }
 
-async function atualizar({ id, nome, cor, status }: { id: string, nome: string, cor: string, status: string }): Promise<ITipoChamado | undefined> {
+async function atualizar({ id, nome, cor, status }: { id: string, nome: string, cor: string, status: string }): Promise<Resultado<ITipoChamado>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const tipo = await prisma.tipoChamado.findUnique({ where: { id } });
-        if (!tipo) return undefined;
-        if (nome) {
-            const tipoNome = await prisma.tipoChamado.findUnique({ where: { nome } });
-            if (tipoNome && tipoNome.id !== id) throw new AcaoNaoAutorizada('Já existe um tipo de chamado com o mesmo nome.');
-        }
-        const atualizado = await prisma.tipoChamado.update({
-            where: { id },
-            data: { nome, cor, status: status === 'true' }
-        });
-        return atualizado;
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        nome = validaNome(nome);
+        const tipoNome = await prisma.tipoChamado.findUnique({ where: { nome } });
+        if (tipoNome && tipoNome.id !== id) throw new ErroDeNegocio(DUPLICADO);
+        return sucesso(await prisma.tipoChamado.update({ where: { id }, data: { nome, cor, status: status === 'true' } }));
+    } catch (erro) {
+        return falha(erro, DUPLICADO);
     }
 }
 
-async function ativar(id: string): Promise<ITipoChamado | undefined> {
+async function ativar(id: string): Promise<Resultado<ITipoChamado>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const tipo = await prisma.tipoChamado.findUnique({ where: { id } });
-        if (!tipo) return undefined;
-        return await prisma.tipoChamado.update({ where: { id }, data: { status: true } });
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        return sucesso(await prisma.tipoChamado.update({ where: { id }, data: { status: true } }));
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function desativar(id: string): Promise<{ message: string } | undefined> {
+async function desativar(id: string): Promise<Resultado<ITipoChamado>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const tipo = await prisma.tipoChamado.findUnique({ where: { id } });
-        if (!tipo) return undefined;
-        await prisma.tipoChamado.update({ where: { id }, data: { status: false } });
-        return { message: 'Tipo de chamado desativado com sucesso.' };
-    } catch {
-        return undefined;
+        await buscaExistente(id);
+        return sucesso(await prisma.tipoChamado.update({ where: { id }, data: { status: false } }));
+    } catch (erro) {
+        return falha(erro);
     }
 }
 

@@ -2,9 +2,10 @@
 
 import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
-import { requerPermissao, ehTecnico, AcaoNaoAutorizada } from "@/shared/lib/permissao";
+import { requerPermissao, ehTecnico, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { emailAtualizacaoChamado, enviaEmail } from "@/shared/lib/mail";
 import { mudarStatusOrdem } from "@/shared/lib/historico";
+import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { IUsuario } from "./usuario.services";
 import { IOrdem } from "./ordem.services";
 import * as ordemServices from "./ordem.services";
@@ -63,84 +64,95 @@ export interface IPaginadoServico {
     limite: number;
 }
 
-// Assinaturas de retorno abaixo mantêm os mesmos tipos "não-undefined" do
-// fetch original — na prática já podiam devolver undefined em erro (o
-// .then() do fetch só não deixava o TypeScript enxergar isso através do
-// JSON.parse).
-async function criar(servicoDto: { ordem_id: string, prioridade: number, tecnico_id?: string }): Promise<IServico> {
+const SO_TECNICO = 'Só o técnico responsável pelo atendimento pode fazer isso.';
+const EM_ANDAMENTO = [1, 5]; // em andamento ou pausado
+
+async function buscaServico(id: string) {
+    const servico = await prisma.servico.findUnique({ where: { id } });
+    if (!servico) throw new ErroDeNegocio('Atendimento não encontrado. Atualize a página.');
+    return servico;
+}
+
+async function avisaSolicitante(ordem: { id: string; solicitante: { nome: string; email: string } }, texto: string) {
+    const corpo = emailAtualizacaoChamado(
+        ordem.solicitante.nome.split(' ')[0],
+        ordem.id,
+        texto,
+        'DSUP Chamados', `${process.env.URL_BASE_FRONTEND}/chamados/detalhes/${ordem.id}`
+    );
+    await enviaEmail(`#${ordem.id} Atualização de Chamado`, corpo, [ordem.solicitante.email]);
+}
+
+/** Inicia o atendimento: ADM escolhe o técnico; técnico sem tecnico_id assume o chamado. */
+async function criar(servicoDto: { ordem_id: string, prioridade: number, tecnico_id?: string }): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        if (!servicoDto.ordem_id) throw new ErroDeNegocio('Chamado não informado.');
+        if (![1, 2, 3, 4].includes(Number(servicoDto.prioridade))) throw new ErroDeNegocio('Prioridade inválida.');
         let tecnico_id = usuario.id;
         if (servicoDto.tecnico_id) {
+            if (servicoDto.tecnico_id !== usuario.id) requerPermissao(usuario, ['ADM']);
             const tecnico = await prisma.usuario.findUnique({ where: { id: servicoDto.tecnico_id } });
-            if (!tecnico) throw new AcaoNaoAutorizada('Técnico não encontrado.');
-            if (!ehTecnico(tecnico)) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+            if (!tecnico) throw new ErroDeNegocio('Técnico não encontrado. Atualize a página.');
+            if (!ehTecnico(tecnico)) throw new ErroDeNegocio(`${tecnico.nome} não está cadastrado como técnico.`);
+            if (tecnico.status !== 1) throw new ErroDeNegocio(`${tecnico.nome} está com o usuário desativado.`);
             tecnico_id = tecnico.id;
+        } else if (!ehTecnico(usuario)) {
+            throw new AcaoNaoAutorizada('Só técnicos podem assumir chamados. Escolha um técnico para atribuir.');
         }
-        if (!servicoDto.tecnico_id || servicoDto.tecnico_id === '') {
-            const tecnico = await prisma.usuario.findUnique({ where: { id: usuario.id } });
-            if (!tecnico) throw new AcaoNaoAutorizada('Técnico não encontrado.');
-            if (!ehTecnico(tecnico)) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-            tecnico_id = tecnico.id;
-        }
-        if (!servicoDto.ordem_id) throw new AcaoNaoAutorizada('Ordem de Serviço não informada.');
 
         const ordem = await ordemServices.buscarPorId(servicoDto.ordem_id);
-        if (!ordem) throw new AcaoNaoAutorizada('Ordem de Serviço não encontrada.');
+        if (!ordem) throw new ErroDeNegocio('Chamado não encontrado. Atualize a página.');
+        if (ordem.status !== 1) {
+            throw new ErroDeNegocio(ordem.status === 4
+                ? 'Este chamado já foi concluído.'
+                : 'Este chamado já está em atendimento. Atualize a página para ver quem assumiu.');
+        }
 
         const novoServico = await prisma.servico.create({ data: { tecnico_id, ordem_id: servicoDto.ordem_id } });
-        await mudarStatusOrdem(ordem.id, 2, usuario.id, { prioridade: servicoDto.prioridade });
-
-        const corpo = emailAtualizacaoChamado(
-            ordem.solicitante!.nome.split(' ')[0],
-            ordem.id,
-            'Serviço atribuído ao técnico',
-            'DSUP Chamados', `${process.env.URL_BASE_FRONTEND}/chamados/detalhes/${ordem.id}`
-        );
-        await enviaEmail(`#${ordem.id} Atualização de Chamado`, corpo, [ordem.solicitante!.email]);
-
-        return novoServico as unknown as IServico;
-    } catch {
-        return undefined as unknown as IServico;
+        await mudarStatusOrdem(ordem.id, 2, usuario.id, { prioridade: Number(servicoDto.prioridade) });
+        await avisaSolicitante({ id: ordem.id, solicitante: ordem.solicitante! }, 'Serviço atribuído ao técnico');
+        return sucesso(novoServico as unknown as IServico);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function finalizarServico(id: string): Promise<IServico> {
+async function finalizarServico(id: string): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
-        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        const servico = await buscaServico(id);
+        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
+        if (!EM_ANDAMENTO.includes(servico.status)) throw new ErroDeNegocio('Este atendimento já foi finalizado.');
         const suspensaoAtiva = await prisma.suspensao.findFirst({ where: { servico_id: servico.id, status: true } });
-        if (suspensaoAtiva) throw new AcaoNaoAutorizada('Serviço possui suspensão ativa.');
+        if (suspensaoAtiva) throw new ErroDeNegocio('O atendimento está pausado. Retome antes de finalizar.');
 
         const finalizado = await prisma.servico.update({ where: { id }, data: { status: 2, data_fim: new Date() } });
         const ordem = await mudarStatusOrdem(servico.ordem_id, 3, usuario.id);
-
-        const corpo = emailAtualizacaoChamado(
-            ordem.solicitante.nome.split(' ')[0],
-            ordem.id,
-            'Finalizado. Aguardando avaliação do solicitante',
-            'DSUP Chamados', `${process.env.URL_BASE_FRONTEND}/chamados/detalhes/${ordem.id}`
-        );
-        await enviaEmail(`#${ordem.id} Atualização de Chamado`, corpo, [ordem.solicitante.email]);
-
-        return finalizado as unknown as IServico;
-    } catch {
-        return undefined as unknown as IServico;
+        await avisaSolicitante(ordem, 'Finalizado. Aguardando avaliação do solicitante');
+        return sucesso(finalizado as unknown as IServico);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function avaliarServico(id: string, avaliarServicoDto: { status: number, observacao: string }): Promise<IServico> {
+async function avaliarServico(id: string, avaliarServicoDto: { status: number, observacao: string }): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        if (![3, 4].includes(avaliarServicoDto.status)) throw new ErroDeNegocio('Avaliação inválida.');
+        const observacao = (avaliarServicoDto.observacao ?? '').trim();
+        if (avaliarServicoDto.status === 4 && !observacao) throw new ErroDeNegocio('Conte o que ainda não está certo para a equipe poder resolver.');
+        const servico = await buscaServico(id);
+        if (servico.status !== 2) {
+            throw new ErroDeNegocio(EM_ANDAMENTO.includes(servico.status)
+                ? 'O atendimento ainda não foi finalizado pelo técnico.'
+                : 'Este atendimento já foi avaliado. Atualize a página.');
+        }
         const ordem = await prisma.ordem.findUnique({ where: { id: servico.ordem_id } });
-        if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada.');
+        if (!ordem) throw new ErroDeNegocio('Chamado não encontrado. Atualize a página.');
         const ehSolicitante = usuario.id === ordem.solicitante_id;
         const unidadeUsuario = await prisma.unidade.findFirst({ where: { id: usuario.unidade_id ?? undefined } });
         const validaAtic = unidadeUsuario?.sigla === 'ATIC';
@@ -151,58 +163,55 @@ async function avaliarServico(id: string, avaliarServicoDto: { status: number, o
         // faz sentido pra alguém que NÃO é o solicitante (ex: colega da mesma
         // unidade avaliando em nome de outro usuário).
         if (!ehSolicitante && ordem.unidade_id !== usuario.unidade_id && ['USR', 'TEC'].includes(usuario.permissao) && !validaAtic) {
-            throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+            throw new AcaoNaoAutorizada('Só o solicitante ou alguém da unidade do chamado pode avaliar.');
         }
         const avaliado = await prisma.servico.update({
             where: { id },
-            data: { ...avaliarServicoDto, avaliado_em: new Date() },
+            data: { status: avaliarServicoDto.status, observacao, avaliado_em: new Date() },
         });
         await mudarStatusOrdem(ordem.id, avaliarServicoDto.status === 3 ? 4 : 1, usuario.id);
-        return avaliado as unknown as IServico;
-    } catch {
-        return undefined as unknown as IServico;
+        return sucesso(avaliado as unknown as IServico);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function atualizar(id: string, updateServicoDto: { descricao: string }): Promise<IServico> {
+async function atualizar(id: string, updateServicoDto: { descricao: string }): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        const servico = await buscaServico(id);
         // Fix: PATCH /servicos/atualizar não checava permissão nenhuma no
         // Nest — qualquer usuário autenticado podia mudar a descrição de
         // qualquer serviço de terceiros. Passa a exigir ser o técnico dono
         // (ou DEV/ADM) e o serviço estar na mesma janela usada em
         // alterar-tecnico (status 1 ou 5 — em andamento ou suspenso).
-        const ehDono = servico.tecnico_id === usuario.id;
-        if (!ehDono) requerPermissao(usuario, ['DEV', 'ADM']);
-        if (servico.status !== 1 && servico.status !== 5) {
-            throw new AcaoNaoAutorizada('Não é possível atualizar um serviço já finalizado.');
+        if (servico.tecnico_id !== usuario.id) requerPermissao(usuario, ['DEV', 'ADM']);
+        if (!EM_ANDAMENTO.includes(servico.status)) {
+            throw new ErroDeNegocio('Este atendimento já foi finalizado; a descrição não pode mais ser alterada.');
         }
         const atualizado = await prisma.servico.update({ where: { id }, data: { descricao: updateServicoDto.descricao } });
-        return atualizado as unknown as IServico;
-    } catch {
-        return undefined as unknown as IServico;
+        return sucesso(atualizado as unknown as IServico);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function alterarTecnico(id: string, alterarTecnicoDto: { tecnico_id: string }): Promise<IServico> {
+async function alterarTecnico(id: string, alterarTecnicoDto: { tecnico_id: string }): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
         requerPermissao(usuario, ['ADM']);
-        const servico = await prisma.servico.findUnique({ where: { id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
-        if (servico.status !== 1 && servico.status !== 5) {
-            throw new AcaoNaoAutorizada('Não é possível alterar o técnico de um serviço já finalizado.');
+        const servico = await buscaServico(id);
+        if (!EM_ANDAMENTO.includes(servico.status)) {
+            throw new ErroDeNegocio('Este atendimento já foi finalizado; não é possível trocar o técnico.');
         }
         if (alterarTecnicoDto.tecnico_id === servico.tecnico_id) {
-            throw new AcaoNaoAutorizada('O técnico informado já é o responsável por este serviço.');
+            throw new ErroDeNegocio('Esse técnico já é o responsável por este atendimento.');
         }
         const tecnico = await prisma.usuario.findUnique({ where: { id: alterarTecnicoDto.tecnico_id } });
-        if (!tecnico) throw new AcaoNaoAutorizada('Técnico não encontrado.');
-        if (!ehTecnico(tecnico)) throw new AcaoNaoAutorizada('Usuário informado não é um técnico.');
-        if (tecnico.status !== 1) throw new AcaoNaoAutorizada('Técnico informado está inativo.');
+        if (!tecnico) throw new ErroDeNegocio('Técnico não encontrado. Atualize a página.');
+        if (!ehTecnico(tecnico)) throw new ErroDeNegocio(`${tecnico.nome} não está cadastrado como técnico.`);
+        if (tecnico.status !== 1) throw new ErroDeNegocio(`${tecnico.nome} está com o usuário desativado.`);
 
         const atualizado = await prisma.servico.update({ where: { id }, data: { tecnico_id: alterarTecnicoDto.tecnico_id } });
         await prisma.historicoTecnico.create({
@@ -213,91 +222,89 @@ async function alterarTecnico(id: string, alterarTecnicoDto: { tecnico_id: strin
                 alterado_por_id: usuario.id,
             },
         });
-        return atualizado as unknown as IServico;
-    } catch {
-        return undefined as unknown as IServico;
+        return sucesso(atualizado as unknown as IServico);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function adicionarSuspensao(id: string, adicionarSuspensaoDto: { motivo: string }): Promise<ISuspensao> {
+async function adicionarSuspensao(id: string, adicionarSuspensaoDto: { motivo: string }): Promise<Resultado<ISuspensao>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id, tecnico_id: usuario.id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        const motivo = (adicionarSuspensaoDto.motivo ?? '').trim();
+        if (!motivo) throw new ErroDeNegocio('Informe o motivo da pausa.');
+        const servico = await buscaServico(id);
+        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
+        if (!EM_ANDAMENTO.includes(servico.status)) throw new ErroDeNegocio('Este atendimento já foi finalizado.');
         const suspensaoAtiva = await prisma.suspensao.findFirst({ where: { servico_id: id, status: true } });
-        if (suspensaoAtiva) throw new AcaoNaoAutorizada('Serviço possui suspensão ativa.');
+        if (suspensaoAtiva) throw new ErroDeNegocio('O atendimento já está pausado.');
 
-        const suspensao = await prisma.suspensao.create({ data: { servico_id: id, motivo: adicionarSuspensaoDto.motivo } });
+        const suspensao = await prisma.suspensao.create({ data: { servico_id: id, motivo } });
         await prisma.servico.update({ where: { id }, data: { status: 5 } });
 
         const ordem = await prisma.ordem.findUnique({ where: { id: servico.ordem_id }, include: { solicitante: true } });
-        const corpo = emailAtualizacaoChamado(
-            ordem!.solicitante.nome.split(' ')[0],
-            ordem!.id,
-            `Serviço suspenso. Motivo: ${adicionarSuspensaoDto.motivo}`,
-            'DSUP Chamados', `${process.env.URL_BASE_FRONTEND}/chamados/detalhes/${ordem!.id}`
-        );
-        await enviaEmail(`#${ordem!.id} Atualização de Chamado`, corpo, [ordem!.solicitante.email]);
-
-        return suspensao as unknown as ISuspensao;
-    } catch {
-        return undefined as unknown as ISuspensao;
+        if (ordem) await avisaSolicitante(ordem, `Serviço suspenso. Motivo: ${motivo}`);
+        return sucesso(suspensao as unknown as ISuspensao);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function retomarServico(id: string): Promise<ISuspensao> {
+async function retomarServico(id: string): Promise<Resultado<ISuspensao>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id, tecnico_id: usuario.id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        const servico = await buscaServico(id);
+        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
         const suspensaoAtiva = await prisma.suspensao.findFirst({ where: { servico_id: id, status: true } });
-        if (!suspensaoAtiva) throw new AcaoNaoAutorizada('Serviço não possui suspensão ativa.');
+        if (!suspensaoAtiva) throw new ErroDeNegocio('O atendimento não está pausado. Atualize a página.');
 
         const suspensao = await prisma.suspensao.update({ where: { id: suspensaoAtiva.id }, data: { status: false, termino: new Date() } });
         await prisma.servico.update({ where: { id }, data: { status: 1 } });
 
         const ordem = await prisma.ordem.findUnique({ where: { id: servico.ordem_id }, include: { solicitante: true } });
-        const corpo = emailAtualizacaoChamado(
-            ordem!.solicitante.nome.split(' ')[0],
-            ordem!.id,
-            'Serviço retomado após suspensão',
-            'DSUP Chamados', `${process.env.URL_BASE_FRONTEND}/chamados/detalhes/${ordem!.id}`
-        );
-        await enviaEmail(`#${ordem!.id} Atualização de Chamado`, corpo, [ordem!.solicitante.email]);
-
-        return suspensao as unknown as ISuspensao;
-    } catch {
-        return undefined as unknown as ISuspensao;
+        if (ordem) await avisaSolicitante(ordem, 'Serviço retomado após suspensão');
+        return sucesso(suspensao as unknown as ISuspensao);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function adicionarMaterial(servico_id: string, adicionarMaterialDto: { nome: string, quantidade: number, medida: string }): Promise<IMaterial> {
+const MEDIDAS = ['un', 'm', 'kg'];
+
+async function adicionarMaterial(servico_id: string, adicionarMaterialDto: { nome: string, quantidade: number, medida: string }): Promise<Resultado<IMaterial>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const servico = await prisma.servico.findUnique({ where: { id: servico_id } });
-        if (!servico) throw new AcaoNaoAutorizada('Serviço não encontrado.');
-        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const material = await prisma.material.create({ data: { ...adicionarMaterialDto, servico_id } });
-        return material;
-    } catch {
-        return undefined as unknown as IMaterial;
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        const nome = (adicionarMaterialDto.nome ?? '').trim();
+        const quantidade = Number(adicionarMaterialDto.quantidade);
+        if (!nome) throw new ErroDeNegocio('Informe o nome do material.');
+        if (nome.length > 191) throw new ErroDeNegocio('Nome do material muito longo.');
+        if (!Number.isFinite(quantidade) || quantidade <= 0) throw new ErroDeNegocio('Informe uma quantidade maior que zero.');
+        if (!MEDIDAS.includes(adicionarMaterialDto.medida)) throw new ErroDeNegocio('Unidade de medida inválida.');
+        const servico = await buscaServico(servico_id);
+        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
+        if (!EM_ANDAMENTO.includes(servico.status)) throw new ErroDeNegocio('Este atendimento já foi finalizado.');
+        const material = await prisma.material.create({ data: { nome, quantidade, medida: adicionarMaterialDto.medida, servico_id } });
+        return sucesso(material);
+    } catch (erro) {
+        return falha(erro);
     }
 }
 
-async function removerMaterial(material_id: string): Promise<{ status: boolean }> {
+async function removerMaterial(material_id: string): Promise<Resultado<{ id: string }>> {
     const usuario = await getUsuarioAtual();
     try {
-        if (!usuario) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
         const material = await prisma.material.findUnique({ where: { id: material_id }, include: { servico: true } });
-        if (!material) throw new AcaoNaoAutorizada('Material não encontrado.');
-        if (material.servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
+        if (!material) throw new ErroDeNegocio('Esse material já foi removido. Atualize a página.');
+        if (material.servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
+        if (!EM_ANDAMENTO.includes(material.servico.status)) throw new ErroDeNegocio('Este atendimento já foi finalizado.');
         await prisma.material.delete({ where: { id: material_id } });
-        return { status: true };
-    } catch {
-        return undefined as unknown as { status: boolean };
+        return sucesso({ id: material_id });
+    } catch (erro) {
+        return falha(erro);
     }
 }
 

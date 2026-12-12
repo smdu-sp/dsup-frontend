@@ -48,7 +48,7 @@ function Conteudo({ ordem, tecnicos, atribui, onFechar, aposIniciar }: {
 	const confirmar = () =>
 		iniciar(async () => {
 			const r = await servicoServices.criar({ ordem_id: ordem.id, prioridade: Number(prioridade), ...(atribui ? { tecnico_id: tecnico } : {}) });
-			if (!r?.id) return void toast.error('Não foi possível iniciar o atendimento. Atualize a página e tente de novo.');
+			if (!r.ok) return void toast.error(r.error);
 			toast.success(atribui ? 'Chamado atribuído' : 'Chamado assumido');
 			onFechar();
 			if (aposIniciar === 'detalhe') router.push(`/chamados/detalhes/${ordem.id}`);

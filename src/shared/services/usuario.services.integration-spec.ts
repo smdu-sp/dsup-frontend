@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as usuarioServices from './usuario.services';
+import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
@@ -29,8 +30,8 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
         permissao: 'TEC',
         unidade_id: seed.unidade.id,
       });
-      expect(criado.login).toBe('novousuario');
-      expect(criado.unidade_id).toBe(seed.unidade.id);
+      expect(dados(criado).login).toBe('novousuario');
+      expect(dados(criado).unidade_id).toBe(seed.unidade.id);
     });
 
     it('recusa login duplicado', async () => {
@@ -42,7 +43,7 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
         permissao: 'TEC',
         unidade_id: seed.unidade.id,
       });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe(`O login ${seed.adm.login} já está cadastrado.`);
     });
 
     it('TEC/USR não conseguem criar usuário (fix: era @Permissoes(SUP,ADM) morto, agora só ADM)', async () => {
@@ -54,7 +55,7 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
         permissao: 'TEC',
         unidade_id: seed.unidade.id,
       });
-      expect(resposta).toBeUndefined();
+      expect(erro(resposta)).toBe('Seu perfil não tem permissão para fazer isso.');
     });
   });
 
@@ -103,22 +104,22 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
     it('ADM pode atualizar qualquer usuário', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const resposta = await usuarioServices.atualizar(seed.tec.id, { unidade_id: seed.unidade.id });
-      expect(resposta.id).toBe(seed.tec.id);
+      expect(dados(resposta).id).toBe(seed.tec.id);
     });
 
     it('TEC só pode atualizar a si mesmo', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const proprio = await usuarioServices.atualizar(seed.tec.id, { unidade_id: seed.unidade.id });
-      expect(proprio).toBeTruthy();
+      dados(proprio);
 
       const outro = await usuarioServices.atualizar(seed.usr.id, { unidade_id: seed.unidade.id });
-      expect(outro).toBeUndefined();
+      expect(erro(outro)).toBe('Você só pode alterar o seu próprio cadastro.');
     });
 
     it('TEC não consegue se auto-promover: permissão é rebaixada de volta pra TEC', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const resposta = await usuarioServices.atualizar(seed.tec.id, { permissao: 'ADM' });
-      expect(resposta.permissao).toBe('TEC');
+      expect(dados(resposta).permissao).toBe('TEC');
     });
   });
 
@@ -141,13 +142,18 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
     it('desativa e reativa um usuário', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const desativado = await usuarioServices.desativar(seed.tec.id);
-      expect(desativado.desativado).toBe(true);
+      expect(dados(desativado).status).toBe(2);
 
       const emBanco = await prisma.usuario.findUnique({ where: { id: seed.tec.id } });
       expect(emBanco?.status).toBe(2);
 
       const reativado = await usuarioServices.autorizar(seed.tec.id);
-      expect(reativado.autorizado).toBe(true);
+      expect(dados(reativado).status).toBe(1);
+    });
+
+    it('ADM não desativa a si mesmo', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      expect(erro(await usuarioServices.desativar(seed.adm.id))).toBe('Você não pode desativar o seu próprio usuário.');
     });
   });
 

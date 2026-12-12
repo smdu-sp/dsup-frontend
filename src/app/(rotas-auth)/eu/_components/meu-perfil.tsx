@@ -21,7 +21,7 @@ export function MeuPerfil({ usuario, unidades }: {
 	const salvar = () =>
 		iniciar(async () => {
 			const r = await servico.atualizar(usuario.id, { unidade_id: unidade });
-			if (!r?.id) return void toast.error('Não foi possível salvar. Tente novamente.');
+			if (!r.ok) return void toast.error(r.error);
 			toast.success('Unidade atualizada');
 			router.refresh();
 		});
