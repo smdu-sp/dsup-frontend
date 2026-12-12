@@ -40,16 +40,34 @@ async function checagemTipoChamado() {
     }
     sucesso(`tipos_chamado: ${totalTipos} registro(s)`);
 
+    // Desde a modernização (20261211120000_catalogo_servicos), chamado aberto
+    // pelo catálogo não tem tipo antigo: tipo_id nulo é válido, tipo_id
+    // apontando para tipo inexistente não.
     const orfas = await prisma.$queryRaw`
       SELECT COUNT(*) AS total FROM ordens o
       LEFT JOIN tipos_chamado t ON t.id = o.tipo_id
-      WHERE t.id IS NULL
+      WHERE o.tipo_id IS NOT NULL AND t.id IS NULL
     `;
     const totalOrfas = Number(orfas[0].total);
     if (totalOrfas > 0) falha(`${totalOrfas} ordem(ns) com tipo_id órfão/inválido`);
-    else sucesso('todas as ordens têm tipo_id válido');
+    else sucesso('nenhuma ordem com tipo_id inválido');
   } catch {
     console.log('  --  checagem de tipos_chamado pulada (tabela não existe neste schema)');
+  }
+}
+
+// Específico da modernização: todo chamado precisa de um tipo antigo ou de
+// uma categoria do catálogo. Pulado se a coluna categoria_id não existir.
+async function checagemClassificacao() {
+  try {
+    const semNada = await prisma.$queryRaw`
+      SELECT COUNT(*) AS total FROM ordens WHERE tipo_id IS NULL AND categoria_id IS NULL
+    `;
+    const total = Number(semNada[0].total);
+    if (total > 0) falha(`${total} ordem(ns) sem tipo antigo e sem categoria do catálogo`);
+    else sucesso('todas as ordens têm tipo antigo ou categoria');
+  } catch {
+    console.log('  --  checagem de classificação pulada (banco anterior à modernização)');
   }
 }
 
@@ -58,6 +76,7 @@ try {
   await checagensGenericas();
   console.log('Checagens específicas:');
   await checagemTipoChamado();
+  await checagemClassificacao();
 } catch (erro) {
   falha(`erro inesperado durante a verificação: ${erro.message}`);
 } finally {
