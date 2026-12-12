@@ -25,6 +25,9 @@ confere se o usuário pode ver o chamado. Em produção, aponte `UPLOAD_DIR` par
 um volume persistente e inclua essa pasta no backup (o banco guarda só o
 caminho relativo).
 
+**Implantação e rollback da modernização**: ver [docs/ROLLBACK.md](docs/ROLLBACK.md)
+(`scripts/rollback-modernizacao.sh` volta banco e código sem perder chamados).
+
 **Testes**: `npm run test:integration` (Jest, contra um banco de teste MySQL
 descartável — configure `.env.test.local`) e `npm run test:e2e` (Playwright).
 
