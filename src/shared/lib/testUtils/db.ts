@@ -12,6 +12,7 @@ export async function resetDb() {
   await prisma.servico.deleteMany();
   await prisma.ordem.deleteMany();
   await prisma.sala.deleteMany();
+  await prisma.andar.deleteMany();
   await prisma.solicitacao.deleteMany();
   await prisma.subcategoria.deleteMany();
   await prisma.categoria.deleteMany();

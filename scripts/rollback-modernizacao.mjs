@@ -3,11 +3,12 @@
 //   20261211120000_catalogo_servicos  (catálogo, salas, anexos, histórico, auditoria)
 //   20261212090000_conversa_chamado   (mensagens)
 //   20261212100000_reclassificacao    (ordens.fora_catalogo)
+//   20261212110000_andares            (andares cadastrados, ligados às salas)
 //
 // Diferente de restaurar um dump (scripts/restore-db.sh), que apaga tudo o
 // que foi gravado depois do backup, este script mantém os chamados abertos e
 // atendidos durante o teste. O que só existe na versão nova (catálogo,
-// mensagens, anexos, salas, histórico de status, auditoria) é salvo num
+// mensagens, anexos, andares, salas, histórico de status, auditoria) é salvo num
 // arquivo JSON antes de ser removido, e pode voltar com --restaurar depois de
 // reaplicar as migrations.
 //
@@ -29,7 +30,7 @@ import { PrismaClient } from '@prisma/client';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const MIGRATIONS = ['20261211120000_catalogo_servicos', '20261212090000_conversa_chamado', '20261212100000_reclassificacao'];
+const MIGRATIONS = ['20261211120000_catalogo_servicos', '20261212090000_conversa_chamado', '20261212100000_reclassificacao', '20261212110000_andares'];
 
 // Tipos antigos (ids fixos da migration 20261124163000_tipo_chamado).
 const TIPO = { eletrica: 'a70d2a41-1cad-4c36-a57f-939173ba8796', hidraulica: '3fdaa178-8008-46a5-81ad-6f5e032fc640', outros: 'bc763368-7b28-48e7-b5ab-e4ba7ddf71ec' };
@@ -41,7 +42,8 @@ const TIPO_DA_CATEGORIA = {
 
 // Ordem de remoção (dependentes primeiro) e, ao contrário, de restauração.
 const TABELAS_FILHAS = ['anexos', 'mensagens', 'historico_status', 'auditorias'];
-const TABELAS_CATALOGO = ['solicitacoes', 'subcategorias', 'categorias', 'salas'];
+// Ordem de remoção (filhas antes); a restauração usa a ordem inversa.
+const TABELAS_CATALOGO = ['solicitacoes', 'subcategorias', 'categorias', 'salas', 'andares'];
 const COLUNAS_ORDENS = ['categoria_id', 'subcategoria_id', 'solicitacao_id', 'sala_id', 'frente', 'fora_catalogo'];
 const FKS_ORDENS = ['ordens_sala_id_fkey', 'ordens_categoria_id_fkey', 'ordens_subcategoria_id_fkey', 'ordens_solicitacao_id_fkey'];
 const INDICES_ORDENS = ['ordens_data_solicitacao_idx', 'ordens_status_idx'];
@@ -198,7 +200,7 @@ async function rollback() {
 	await x('ALTER TABLE ordens MODIFY `tipo_id` VARCHAR(191) NOT NULL');
 	if (await existeColuna('servicos', 'protocolo_acionamento')) await x('ALTER TABLE servicos DROP COLUMN `protocolo_acionamento`');
 
-	passo('Removendo catálogo e salas');
+	passo('Removendo catálogo, salas e andares');
 	for (const t of TABELAS_CATALOGO) if (await existeTabela(t)) await x(`DROP TABLE \`${t}\``);
 
 	passo('Tirando as migrations do registro do Prisma');
@@ -233,7 +235,7 @@ async function restaurarBackup(arquivo) {
 		return;
 	}
 
-	passo('Catálogo e salas (mantém o que já existir com o mesmo id, atualizando os campos)');
+	passo('Catálogo, andares e salas (mantém o que já existir com o mesmo id, atualizando os campos)');
 	for (const t of [...TABELAS_CATALOGO].reverse()) await inserir(t, dados.tabelas[t] ?? [], true);
 
 	passo('Classificação, sala e frente dos chamados');

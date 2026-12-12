@@ -174,10 +174,8 @@ async function buscarPorId(id: string): Promise<IOrdem> {
 
 export interface INovaOrdem {
     unidade_id: string;
-    andar: number;
-    sala: string;
-    /** Sala do cadastro; quando vem, andar/sala em texto são copiados dela. */
-    sala_id?: string | null;
+    /** Sala do cadastro (obrigatória): andar e nome em texto são copiados dela. */
+    sala_id: string;
     categoria_id?: string | null;
     subcategoria_id?: string | null;
     /** Nulo = "Não encontrei": vai para a triagem/reclassificação. */
@@ -208,18 +206,14 @@ async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> 
             throw new ErroDeNegocio('Descreva o que você precisa (pelo menos 10 caracteres): a equipe usa isso para classificar o chamado.');
         }
 
-        let andar = Number(ordemDto.andar);
-        let sala = (ordemDto.sala ?? '').trim();
-        let sala_id: string | null = null;
-        if (ordemDto.sala_id) {
-            const cadastrada = await prisma.sala.findUnique({ where: { id: ordemDto.sala_id } });
-            if (!cadastrada || !cadastrada.status) throw new ErroDeNegocio('A sala escolhida não está mais disponível.');
-            andar = cadastrada.andar;
-            sala = cadastrada.nome;
-            sala_id = cadastrada.id;
+        // Andar e sala vêm sempre do cadastro; as colunas em texto continuam
+        // preenchidas para a tela antiga e os relatórios.
+        if (!ordemDto.sala_id) throw new ErroDeNegocio('Escolha o andar e a sala.');
+        const cadastrada = await prisma.sala.findUnique({ where: { id: ordemDto.sala_id }, include: { andarCadastrado: true } });
+        if (!cadastrada || !cadastrada.status || !cadastrada.andarCadastrado.status) {
+            throw new ErroDeNegocio('A sala escolhida não está mais disponível. Escolha outra.');
         }
-        if (!Number.isInteger(andar) || andar < -5 || andar > 60) throw new ErroDeNegocio('Andar inválido.');
-        if (!sala) throw new ErroDeNegocio('Informe a sala ou o local.');
+        const { andar, nome: sala, id: sala_id } = cadastrada;
 
         const id = await geraId();
         const novaOrdem = await prisma.$transaction(async (tx) => {

@@ -17,6 +17,7 @@ Três migrations, que só acrescentam:
 | `20261211120000_catalogo_servicos` | catálogo (categorias, subcategorias, solicitações), salas, anexos, histórico de status, auditoria; colunas novas em `ordens` e `servicos`; `ordens.tipo_id` passa a aceitar nulo; categoria dos chamados antigos deduzida do tipo; Telefonia desativada |
 | `20261212090000_conversa_chamado` | mensagens do chamado |
 | `20261212100000_reclassificacao` | `ordens.fora_catalogo` |
+| `20261212110000_andares` | andares cadastrados (os já usados entram automaticamente); toda sala passa a ficar num andar cadastrado |
 
 Os chamados novos abertos pelo catálogo não têm tipo antigo (`tipo_id` nulo).
 A versão anterior exige tipo, então **não dá para só voltar o código**: o banco
@@ -70,7 +71,7 @@ O script mostra antes o que vai fazer e pede que você digite `confirmo`. Depois
 2. para a aplicação (`pm2 stop dsup`);
 3. desfaz as três migrations (`scripts/rollback-modernizacao.mjs`):
    - salva em `backups/rollback-modernizacao_<data>.json` tudo o que só existe
-     na versão nova: catálogo, salas, mensagens, anexos, histórico de status,
+     na versão nova: catálogo, andares, salas, mensagens, anexos, histórico de status,
      auditoria e a classificação dos chamados;
    - dá aos chamados abertos pelo catálogo o tipo antigo correspondente
      (Manutenção Elétrica → Elétrica, Manutenção Hidráulica → Hidráulica, o resto
@@ -112,7 +113,7 @@ completo da etapa 1, mas perde o que foi gravado depois dele.
    node scripts/rollback-modernizacao.mjs --restaurar backups/rollback-modernizacao_<data>.json            # só mostra
    node scripts/rollback-modernizacao.mjs --restaurar backups/rollback-modernizacao_<data>.json --confirmo
    ```
-   Isso traz de volta mensagens, anexos, salas, histórico, auditoria, as edições
+   Isso traz de volta mensagens, anexos, andares, salas, histórico, auditoria, as edições
    do catálogo e a classificação dos chamados. Também tira a anotação
    `[Catálogo: …]` e o tipo deduzido, mas só dos chamados que não foram
    alterados depois do rollback.

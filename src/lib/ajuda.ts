@@ -60,7 +60,7 @@ export const AJUDA = {
 		},
 		lote: {
 			titulo: 'Cadastrar várias de uma vez',
-			texto: 'Escolha o andar e digite os nomes das salas separados por vírgula ou um por linha (ex.: "801, 802, Copa, Sala de reunião"). As que já existirem são ignoradas.',
+			texto: 'Escolha um andar cadastrado e digite os nomes das salas separados por vírgula ou um por linha (ex.: "801, 802, Copa, Sala de reunião"). As que já existirem são ignoradas.',
 		},
 		sugestoes: {
 			titulo: 'Sugestões dos chamados antigos',
@@ -70,6 +70,10 @@ export const AJUDA = {
 		inativa: {
 			titulo: 'Sala inativa',
 			texto: 'Não aparece mais na abertura de chamado. Os chamados antigos continuam ligados a ela.',
+		},
+		andares: {
+			titulo: 'Andares',
+			texto: 'Toda sala fica num andar cadastrado. Cadastre o andar antes das salas dele (0 = térreo, negativos = subsolos). Um andar desativado some da abertura de chamado junto com as salas dele; nada é apagado.',
 		},
 	},
 	chamado: {
@@ -129,7 +133,7 @@ export const AJUDA = {
 		},
 		local: {
 			titulo: 'Local',
-			texto: 'Onde o atendimento deve acontecer. A unidade vem preenchida com a sua; troque se o chamado for para outra.',
+			texto: 'Onde o atendimento deve acontecer. A unidade vem preenchida com a sua; troque se o chamado for para outra. Escolha o andar e depois a sala, na lista de salas cadastradas.',
 		},
 		anexos: {
 			titulo: 'Fotos e documentos',

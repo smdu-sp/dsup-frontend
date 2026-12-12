@@ -37,9 +37,6 @@ const ETAPAS: { id: Etapa; rotulo: string }[] = [
 	{ id: 'revisao', rotulo: 'Revisão' },
 ];
 
-/** Andares dos chamados antigos — usados enquanto não houver salas cadastradas. */
-const ANDARES_LEGADO = [8, 17, 18, 19, 20, 21, 22];
-const OUTRO = '__outro__';
 
 interface SalaOpcao { id: string; andar: number; nome: string }
 
@@ -65,9 +62,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 
 	const [unidadeId, setUnidadeId] = useState(unidades.some((u) => u.id === padrao.unidade_id) ? padrao.unidade_id : '');
 	const [andar, setAndar] = useState<string>('');
-	const [andarOutro, setAndarOutro] = useState('');
 	const [salaId, setSalaId] = useState<string>('');
-	const [salaTexto, setSalaTexto] = useState('');
 
 	const [observacoes, setObservacoes] = useState('');
 	const [telefone, setTelefone] = useState(formataTelefone(padrao.telefone));
@@ -79,15 +74,12 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	const [criado, setCriado] = useState<{ id: string; falhasAnexo: string[] } | null>(null);
 
 	// ---- local ---------------------------------------------------------
-	const andares = useMemo(() => {
-		const doCadastro = [...new Set(salas.map((s) => s.andar))].sort((a, b) => a - b);
-		return doCadastro.length ? doCadastro : ANDARES_LEGADO;
-	}, [salas]);
-	const andarNumero = andar === OUTRO ? Number.parseInt(andarOutro, 10) : Number.parseInt(andar, 10);
+	// Andar e sala vêm só do cadastro: aparecem os andares ativos que têm sala ativa.
+	const andares = useMemo(() => [...new Set(salas.map((s) => s.andar))].sort((a, b) => a - b), [salas]);
+	const andarNumero = Number.parseInt(andar, 10);
 	const salasDoAndar = useMemo(() => salas.filter((s) => s.andar === andarNumero), [salas, andarNumero]);
-	const usaListaDeSalas = andar !== OUTRO && salasDoAndar.length > 0;
 	const salaEscolhida = salasDoAndar.find((s) => s.id === salaId);
-	const nomeSala = usaListaDeSalas && salaId !== OUTRO ? salaEscolhida?.nome ?? '' : salaTexto.trim();
+	const nomeSala = salaEscolhida?.nome ?? '';
 	const unidade = unidades.find((u) => u.id === unidadeId);
 
 	// ---- navegação ------------------------------------------------------
@@ -135,9 +127,8 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	function validaLocal() {
 		const e: Record<string, string> = {};
 		if (!unidadeId) e.unidade = 'Escolha a unidade.';
-		if (!andar || (andar === OUTRO && !Number.isInteger(andarNumero))) e.andar = 'Informe o andar.';
-		else if (andarNumero < -5 || andarNumero > 60) e.andar = 'Andar inválido.';
-		if (!nomeSala) e.sala = 'Informe a sala ou o local.';
+		if (!andar) e.andar = 'Escolha o andar.';
+		if (!salaEscolhida) e.sala = andar ? 'Escolha a sala.' : 'Escolha o andar primeiro.';
 		setErros(e);
 		return Object.keys(e).length === 0;
 	}
@@ -155,9 +146,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 		try {
 			const resposta = await ordemServices.criar({
 				unidade_id: unidadeId,
-				andar: andarNumero,
-				sala: nomeSala,
-				sala_id: usaListaDeSalas && salaId !== OUTRO ? salaId : null,
+				sala_id: salaId,
 				categoria_id: categoria.id,
 				subcategoria_id: subcategoria?.id ?? null,
 				solicitacao_id: solicitacao?.id ?? null,
@@ -322,38 +311,32 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 								<SeletorUnidade id='unidade' unidades={unidades} valor={unidadeId} onChange={setUnidadeId} />
 							</Campo>
 							<Campo rotulo='Andar' id='andar' erro={erros.andar}>
-								<Select value={andar} onValueChange={(v) => { setAndar(v); setSalaId(''); }}>
+								<Select value={andar} onValueChange={(v) => { setAndar(v); setSalaId(''); setErros((e) => ({ ...e, andar: '', sala: '' })); }} disabled={andares.length === 0}>
 									<SelectTrigger id='andar' className='h-10 w-full'><SelectValue placeholder='Escolha o andar' /></SelectTrigger>
 									<SelectContent>
 										{andares.map((a) => <SelectItem key={a} value={String(a)}>{rotuloAndar(a)}</SelectItem>)}
-										<SelectItem value={OUTRO}>Outro andar…</SelectItem>
 									</SelectContent>
 								</Select>
-								{andar === OUTRO && (
-									<Input className='mt-2' type='number' min={-5} max={60} inputMode='numeric' value={andarOutro}
-										onChange={(e) => setAndarOutro(e.target.value)} placeholder='Número do andar (0 = térreo)' aria-label='Número do andar' />
-								)}
 							</Campo>
-							<Campo rotulo='Sala / local' id='sala' erro={erros.sala}>
-								{usaListaDeSalas ? (
-									<>
-										<Select value={salaId} onValueChange={setSalaId}>
-											<SelectTrigger id='sala' className='h-10 w-full'><SelectValue placeholder='Escolha a sala' /></SelectTrigger>
-											<SelectContent>
-												{salasDoAndar.map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
-												<SelectItem value={OUTRO}>Outro local…</SelectItem>
-											</SelectContent>
-										</Select>
-										{salaId === OUTRO && (
-											<Input className='mt-2' value={salaTexto} onChange={(e) => setSalaTexto(e.target.value)} maxLength={120}
-												placeholder='Ex.: corredor dos elevadores' aria-label='Descreva o local' />
-										)}
-									</>
-								) : (
-									<Input id='sala' className='h-10' value={salaTexto} onChange={(e) => setSalaTexto(e.target.value)} maxLength={120}
-										placeholder='Ex.: 1904, copa, sala de reunião' disabled={!andar} />
-								)}
+							<Campo rotulo='Sala' id='sala' erro={erros.sala}>
+								<Select key={andar} value={salaId} onValueChange={(v) => { setSalaId(v); setErros((e) => ({ ...e, sala: '' })); }} disabled={!andar}>
+									<SelectTrigger id='sala' className='h-10 w-full'>
+										<SelectValue placeholder={andar ? 'Escolha a sala' : 'Escolha o andar primeiro'} />
+									</SelectTrigger>
+									<SelectContent>
+										{salasDoAndar.map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
+									</SelectContent>
+								</Select>
 							</Campo>
+							{andares.length === 0 ? (
+								<p role='alert' className='rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:col-span-2'>
+									Ainda não há salas cadastradas para abrir chamados. Avise a administração do sistema.
+								</p>
+							) : (
+								<p className='text-xs text-muted-foreground sm:col-span-2'>
+									Não achou o andar ou a sala? Avise a administração do sistema para cadastrar.
+								</p>
+							)}
 						</div>
 					</Passo>
 				)}

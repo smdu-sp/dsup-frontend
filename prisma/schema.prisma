@@ -140,6 +140,20 @@ model Solicitacao {
   @@map("solicitacoes")
 }
 
+/// Andares do prédio. Toda sala fica num andar cadastrado; o chamado escolhe
+/// andar e sala nessas listas. Nunca é apagado, só desativado.
+model Andar {
+  id            String    @id @default(uuid())
+  numero        Int       @unique
+  status        Boolean   @default(true)
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @default(now()) @updatedAt
+
+  salas         Sala[]
+
+  @@map("andares")
+}
+
 /// Salas do prédio, cadastradas previamente (por andar). O local pertence ao
 /// chamado (onde está o problema), não ao usuário. A sala não tem vínculo com
 /// unidade: a unidade é escolhida no próprio chamado.
@@ -151,6 +165,7 @@ model Sala {
   criadoEm      DateTime  @default(now())
   atualizadoEm  DateTime  @default(now()) @updatedAt
 
+  andarCadastrado Andar   @relation(fields: [andar], references: [numero], onUpdate: Cascade)
   ordens        Ordem[]
 
   @@unique([andar, nome])

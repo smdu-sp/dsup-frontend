@@ -20,7 +20,43 @@ describe('sala.services (integração)', () => {
     await prisma.$disconnect();
   });
 
+  const andares = (...numeros: number[]) => prisma.andar.createMany({ data: numeros.map((numero) => ({ numero })) });
+
+  it('cadastra andares sem repetir e lista com a contagem de salas', async () => {
+    expect((await salas.criarAndar(3)).ok).toBe(true);
+    expect(await salas.criarAndar(3)).toEqual({ ok: false, error: 'O andar 3 já está cadastrado.' });
+    expect((await salas.criarAndar(99)).ok).toBe(false);
+    expect((await salas.criarAndar(0)).ok).toBe(true);
+    await salas.criarVarias(3, ['301', '302']);
+    expect((await salas.listarAndares()).map((a) => [a.numero, a.totalSalas])).toEqual([[0, 0], [3, 2]]);
+  });
+
+  it('sala só entra em andar cadastrado e ativo', async () => {
+    expect(await salas.criarVarias(5, ['501'])).toEqual({ ok: false, error: 'O andar 5 não está cadastrado. Cadastre o andar primeiro.' });
+    const r = await salas.criarAndar(5);
+    const andar = r.ok ? r.data : null;
+    await salas.alterarStatusAndar(andar!.id, false);
+    expect((await salas.criarVarias(5, ['501'])).ok).toBe(false);
+    await salas.alterarStatusAndar(andar!.id, true);
+    expect((await salas.criarVarias(5, ['501'])).ok).toBe(true);
+    const [s501] = await salas.listar();
+    expect((await salas.atualizar(s501.id, { andar: 6, nome: '501' })).ok).toBe(false);
+  });
+
+  it('andar desativado tira as salas dele da abertura de chamado', async () => {
+    await andares(2, 3);
+    await salas.criarVarias(2, ['201']);
+    await salas.criarVarias(3, ['301']);
+    const a2 = (await salas.listarAndares()).find((a) => a.numero === 2)!;
+    await salas.alterarStatusAndar(a2.id, false);
+    expect((await salas.listarAtivas()).map((s) => s.nome)).toEqual(['301']);
+    comoUsuario(seed.usr);
+    expect((await salas.criarAndar(9)).ok).toBe(false);
+    expect((await salas.alterarStatusAndar(a2.id, true)).ok).toBe(false);
+  });
+
   it('cria várias salas de um andar ignorando repetidas (sem diferenciar maiúsculas)', async () => {
+    await andares(8);
     const r = await salas.criarVarias(8, ['801', '802', ' copa ', 'Copa', '801']);
     expect(r).toEqual({ ok: true, data: { criadas: 3, ignoradas: 2 } });
     const r2 = await salas.criarVarias(8, ['COPA', '803']);
@@ -29,11 +65,13 @@ describe('sala.services (integração)', () => {
   });
 
   it('valida andar e nome', async () => {
+    await andares(3);
     expect((await salas.criarVarias(99, ['x'])).ok).toBe(false);
     expect((await salas.criarVarias(3, ['  '])).ok).toBe(false);
   });
 
   it('USR não gerencia salas, mas lista as ativas para abrir chamado', async () => {
+    await andares(2);
     await salas.criarVarias(2, ['201', '202']);
     const [s201] = await salas.listar();
     await salas.alterarStatus(s201.id, false);
@@ -62,6 +100,8 @@ describe('sala.services (integração)', () => {
     expect(sugestoes[0]).toMatchObject({ andar: 19, totalChamados: 3 });
     expect(sugestoes.find((s) => s.andar === 21 && s.nome === 'Copa')?.totalChamados).toBe(2);
     expect(sugestoes).toHaveLength(5);
+    await andares(21);
+    // O andar 19 ainda não está cadastrado: entra junto com a sala.
     const r191 = await salas.cadastrarSugestao(19, '191A');
     expect(r191).toEqual({ ok: true, data: { chamadosVinculados: 3 } });
 
@@ -73,5 +113,6 @@ describe('sala.services (integração)', () => {
     expect((await prisma.ordem.findUnique({ where: { id: 'L-4' } }))?.sala_id).toBeNull();
     expect((await salas.sugestoesLegado()).some((s) => s.andar === 21 && s.nome.toLowerCase() === 'copa')).toBe(false);
     expect((await salas.cadastrarSugestao(21, 'COPA')).ok).toBe(false);
+    expect((await salas.listarAndares()).map((a) => a.numero)).toEqual([19, 21]);
   });
 });

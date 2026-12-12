@@ -9,10 +9,11 @@ const mockedGetUsuarioAtual = getUsuarioAtual as jest.MockedFunction<typeof getU
 
 describe('ordem.services (integração, porta do Nest para Prisma direto)', () => {
   let seed: UsuariosSeed;
+  let sala801: Awaited<ReturnType<typeof prisma.sala.create>>;
+  let sala1904: Awaited<ReturnType<typeof prisma.sala.create>>;
 
   const dtoBase = () => ({
-    andar: 8,
-    sala: '801',
+    sala_id: sala801.id,
     tipo_id: seed.tipoChamado.id,
     observacoes: 'Tomada não funciona',
     telefone: '11999999999',
@@ -21,6 +22,9 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
   beforeEach(async () => {
     await resetDb();
     seed = await seedBase();
+    await prisma.andar.createMany({ data: [{ numero: 8 }, { numero: 19 }] });
+    sala801 = await prisma.sala.create({ data: { andar: 8, nome: '801' } });
+    sala1904 = await prisma.sala.create({ data: { andar: 19, nome: '1904' } });
   });
 
   afterAll(async () => {
@@ -58,7 +62,7 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const outraCategoria = await prisma.categoria.create({ data: { nome: 'Hidráulica' } });
       return { categoria, subcategoria, solicitacao, outraCategoria };
     }
-    const local = () => ({ andar: 19, sala: '1904', observacoes: '', telefone: '3113-1234' });
+    const local = () => ({ sala_id: sala1904.id, observacoes: '', telefone: '3113-1234' });
 
     it('deriva categoria/subcategoria/frente da solicitação, sem tipo legado', async () => {
       const c = await catalogo('CONDOMINIAL');
@@ -108,9 +112,24 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const c = await catalogo();
       const sala = await prisma.sala.create({ data: { andar: 8, nome: 'Copa' } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
-      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala: 'ignorado', sala_id: sala.id, solicitacao_id: c.solicitacao.id });
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala_id: sala.id, solicitacao_id: c.solicitacao.id });
       const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (r as ordemServices.IOrdem).id } });
       expect(gravada).toMatchObject({ sala_id: sala.id, andar: 8, sala: 'Copa' });
+    });
+
+    it('exige sala cadastrada, ativa e de andar ativo', async () => {
+      const c = await catalogo();
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const dto = { unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id };
+      const semSala = await ordemServices.criar({ ...dto, sala_id: '' });
+      expect('error' in semSala && semSala.error).toMatch(/andar e a sala/);
+      await prisma.andar.update({ where: { numero: 19 }, data: { status: false } });
+      const andarInativo = await ordemServices.criar(dto);
+      expect('error' in andarInativo && andarInativo.error).toMatch(/não está mais disponível/);
+      await prisma.andar.update({ where: { numero: 19 }, data: { status: true } });
+      await prisma.sala.update({ where: { id: sala1904.id }, data: { status: false } });
+      const salaInativa = await ordemServices.criar(dto);
+      expect('error' in salaInativa && salaInativa.error).toMatch(/não está mais disponível/);
     });
 
     it('atualizar com tipo_id vazio (tela antiga) não apaga nem quebra', async () => {

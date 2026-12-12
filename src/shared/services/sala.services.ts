@@ -14,6 +14,14 @@ export interface ISala {
 	totalChamados: number;
 }
 
+export interface IAndar {
+	id: string;
+	numero: number;
+	status: boolean;
+	totalSalas: number;
+	salasAtivas: number;
+}
+
 export interface ISugestaoSala {
 	andar: number;
 	nome: string;
@@ -45,10 +53,66 @@ function validaNome(nome: string): string {
 const chave = (andar: number, nome: string) =>
 	`${andar}|${nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
+/** O andar precisa estar cadastrado (e ativo) para receber salas. */
+async function exigeAndarAtivo(numero: number) {
+	validaAndar(numero);
+	const andar = await prisma.andar.findUnique({ where: { numero } });
+	if (!andar) throw new ErroDeNegocio(`O andar ${numero} não está cadastrado. Cadastre o andar primeiro.`);
+	if (!andar.status) throw new ErroDeNegocio(`O andar ${numero} está desativado. Ative-o para usar.`);
+	return andar;
+}
+
 async function exigeAdmin() {
 	const usuario = await getUsuarioAtual();
 	requerPermissao(usuario, ['ADM']);
 	return usuario;
+}
+
+/** Todos os andares (ADM), com quantas salas cada um tem. */
+export async function listarAndares(): Promise<IAndar[]> {
+	try {
+		await exigeAdmin();
+		const andares = await prisma.andar.findMany({ orderBy: { numero: 'asc' }, include: { salas: { select: { status: true } } } });
+		return andares.map((a) => ({
+			id: a.id,
+			numero: a.numero,
+			status: a.status,
+			totalSalas: a.salas.length,
+			salasAtivas: a.salas.filter((s) => s.status).length,
+		}));
+	} catch {
+		return [];
+	}
+}
+
+export async function criarAndar(numero: number): Promise<Resultado<{ id: string; numero: number }>> {
+	try {
+		const usuario = await exigeAdmin();
+		validaAndar(numero);
+		if (await prisma.andar.findUnique({ where: { numero } })) throw new ErroDeNegocio(`O andar ${numero} já está cadastrado.`);
+		const andar = await prisma.andar.create({ data: { numero } });
+		await auditar({ entidade: 'andar', entidade_id: andar.id, acao: 'criar', valor_novo: { numero }, usuario_id: usuario.id });
+		return sucesso({ id: andar.id, numero: andar.numero });
+	} catch (erro) {
+		return falha(erro, 'Esse andar já está cadastrado.');
+	}
+}
+
+/**
+ * Ativa/desativa um andar. Desativado, ele e as salas dele somem da abertura
+ * de chamado; nada é apagado e os chamados continuam ligados às salas.
+ */
+export async function alterarStatusAndar(id: string, status: boolean): Promise<Resultado> {
+	try {
+		const usuario = await exigeAdmin();
+		const antes = await prisma.andar.findUnique({ where: { id } });
+		if (!antes) throw new ErroDeNegocio('Andar não encontrado.');
+		await prisma.andar.update({ where: { id }, data: { status } });
+		await auditar({ entidade: 'andar', entidade_id: id, acao: status ? 'ativar' : 'desativar', campo: 'status', valor_anterior: String(antes.status), valor_novo: String(status), usuario_id: usuario.id });
+		return sucesso(undefined);
+	} catch (erro) {
+		return falha(erro);
+	}
 }
 
 /** Todas as salas (ADM), com quantos chamados apontam para cada uma. */
@@ -65,12 +129,12 @@ export async function listar(): Promise<ISala[]> {
 	}
 }
 
-/** Salas ativas, para a abertura de chamado (qualquer usuário logado). */
+/** Salas ativas de andares ativos, para a abertura de chamado (qualquer usuário logado). */
 export async function listarAtivas(): Promise<{ id: string; andar: number; nome: string }[]> {
 	const usuario = await getUsuarioAtual();
 	if (!usuario) return [];
 	return prisma.sala.findMany({
-		where: { status: true },
+		where: { status: true, andarCadastrado: { status: true } },
 		orderBy: [{ andar: 'asc' }, { nome: 'asc' }],
 		select: { id: true, andar: true, nome: true },
 	});
@@ -83,7 +147,7 @@ export async function listarAtivas(): Promise<{ id: string; andar: number; nome:
 export async function criarVarias(andar: number, nomes: string[]): Promise<Resultado<{ criadas: number; ignoradas: number }>> {
 	try {
 		const usuario = await exigeAdmin();
-		validaAndar(andar);
+		await exigeAndarAtivo(andar);
 		const limpos = nomes.map((n) => n.trim()).filter(Boolean).map(validaNome);
 		if (limpos.length === 0) throw new ErroDeNegocio('Informe ao menos uma sala.');
 		if (limpos.length > 200) throw new ErroDeNegocio('Cadastre no máximo 200 salas por vez.');
@@ -112,7 +176,8 @@ export async function atualizar(id: string, dados: { andar: number; nome: string
 		const usuario = await exigeAdmin();
 		const antes = await prisma.sala.findUnique({ where: { id } });
 		if (!antes) throw new ErroDeNegocio('Sala não encontrada.');
-		const valores = { andar: validaAndar(dados.andar), nome: validaNome(dados.nome) };
+		if (dados.andar !== antes.andar) await exigeAndarAtivo(dados.andar);
+		const valores = { andar: dados.andar, nome: validaNome(dados.nome) };
 		await prisma.sala.update({ where: { id }, data: valores });
 		await auditar({ entidade: 'sala', entidade_id: id, acao: 'editar', valor_anterior: { andar: antes.andar, nome: antes.nome }, valor_novo: valores, usuario_id: usuario.id });
 		return sucesso(undefined);
@@ -170,7 +235,8 @@ export async function sugestoesLegado(): Promise<ISugestaoSala[]> {
 
 /**
  * Cadastra uma sugestão e liga os chamados antigos daquele andar/sala à sala
- * nova (só preenche `sala_id`; o texto original do chamado não muda).
+ * nova (só preenche `sala_id`; o texto original do chamado não muda). Se o
+ * andar ainda não estiver cadastrado, cadastra junto.
  */
 export async function cadastrarSugestao(andar: number, nome: string): Promise<Resultado<{ chamadosVinculados: number }>> {
 	try {
@@ -183,6 +249,9 @@ export async function cadastrarSugestao(andar: number, nome: string): Promise<Re
 		if (existe) throw new ErroDeNegocio('Essa sala já está cadastrada.');
 
 		const resultado = await prisma.$transaction(async (tx) => {
+			const andarCadastrado = await tx.andar.findUnique({ where: { numero: andar } });
+			if (!andarCadastrado) await tx.andar.create({ data: { numero: andar } });
+			else if (!andarCadastrado.status) throw new ErroDeNegocio(`O andar ${andar} está desativado. Ative-o para usar.`);
 			const sala = await tx.sala.create({ data: { andar, nome: nomeLimpo } });
 			// Compara em memória para casar "Copa", "copa " e "COPA".
 			const candidatas = await tx.ordem.findMany({ where: { andar, sala_id: null }, select: { id: true, sala: true } });
