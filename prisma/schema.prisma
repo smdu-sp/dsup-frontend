@@ -38,6 +38,10 @@ model Usuario {
   historicoTecnicoAnterior  HistoricoTecnico[] @relation("HistoricoTecnicoAnterior")
   historicoTecnicoNovo      HistoricoTecnico[] @relation("HistoricoTecnicoNovo")
   historicoTecnicoAlterado  HistoricoTecnico[] @relation("HistoricoTecnicoAlteradoPor")
+  anexosEnviados            Anexo[]            @relation("AnexosEnviados")
+  mensagens                 Mensagem[]         @relation("MensagensAutor")
+  historicoStatus           HistoricoStatus[]  @relation("HistoricoStatusUsuario")
+  auditorias                Auditoria[]        @relation("AuditoriaUsuario")
 
   @@map("usuarios")
 }
@@ -55,6 +59,9 @@ model Unidade {
   @@map("unidades")
 }
 
+/// Classificação LEGADA (Elétrica/Hidráulica/Telefonia/Outros). Mantida só
+/// para os chamados antigos — chamados novos usam Categoria > Subcategoria >
+/// Solicitação. Não remover: os registros antigos servem para planejamento.
 model TipoChamado {
   id      String   @id @default(uuid())
   nome    String   @unique
@@ -66,25 +73,210 @@ model TipoChamado {
   @@map("tipos_chamado")
 }
 
+/// Quem executa o atendimento. Distingue nos relatórios a execução interna,
+/// a fiscalização de contrato terceirizado e a articulação com o condomínio.
+enum FrenteAtendimento {
+  PROPRIA
+  TERCEIRIZADA
+  CONDOMINIAL
+}
+
+/// Catálogo de serviços, nível 1 (ex.: "Manutenção Elétrica").
+model Categoria {
+  id            String    @id @default(uuid())
+  nome          String    @unique
+  descricao     String?   @db.Text
+  /// Nome de um ícone do lucide-react (ex.: "Zap").
+  icone         String?
+  ordem         Int       @default(0)
+  status        Boolean   @default(true)
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @default(now()) @updatedAt
+
+  subcategorias Subcategoria[]
+  ordens        Ordem[]
+
+  @@map("categorias")
+}
+
+/// Catálogo de serviços, nível 2 (ex.: "Iluminação").
+model Subcategoria {
+  id            String    @id @default(uuid())
+  categoria_id  String
+  categoria     Categoria @relation(fields: [categoria_id], references: [id], onDelete: Restrict)
+  nome          String
+  descricao     String?   @db.Text
+  icone         String?
+  ordem         Int       @default(0)
+  status        Boolean   @default(true)
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @default(now()) @updatedAt
+
+  solicitacoes  Solicitacao[]
+  ordens        Ordem[]
+
+  @@unique([categoria_id, nome])
+  @@map("subcategorias")
+}
+
+/// Catálogo de serviços, nível 3 (ex.: "Lâmpada queimada ou com mau contato").
+model Solicitacao {
+  id              String            @id @default(uuid())
+  subcategoria_id String
+  subcategoria    Subcategoria      @relation(fields: [subcategoria_id], references: [id], onDelete: Restrict)
+  nome            String
+  descricao       String?           @db.Text
+  /// Termos extras para a busca da abertura de chamado ("lâmpada", "luz"...).
+  palavras_chave  String?           @db.Text
+  frente_padrao   FrenteAtendimento @default(PROPRIA)
+  ordem           Int               @default(0)
+  status          Boolean           @default(true)
+  criadoEm        DateTime          @default(now())
+  atualizadoEm    DateTime          @default(now()) @updatedAt
+
+  ordens          Ordem[]
+
+  @@unique([subcategoria_id, nome])
+  @@map("solicitacoes")
+}
+
+/// Salas do prédio, cadastradas previamente (por andar). O local pertence ao
+/// chamado (onde está o problema), não ao usuário. A sala não tem vínculo com
+/// unidade: a unidade é escolhida no próprio chamado.
+model Sala {
+  id            String    @id @default(uuid())
+  andar         Int
+  nome          String
+  status        Boolean   @default(true)
+  criadoEm      DateTime  @default(now())
+  atualizadoEm  DateTime  @default(now()) @updatedAt
+
+  ordens        Ordem[]
+
+  @@unique([andar, nome])
+  @@map("salas")
+}
+
 model Ordem {
   id                String    @id
   unidade_id        String
   unidade           Unidade   @relation(fields: [unidade_id], references: [id], onDelete: Cascade)
+  /// andar/sala em texto continuam sendo gravados (inclusive nos chamados
+  /// novos, copiados da Sala) para os relatórios e os registros antigos.
   andar             Int
   sala              String
+  sala_id           String?
+  salaCadastrada    Sala?     @relation(fields: [sala_id], references: [id], onDelete: SetNull)
   solicitante       Usuario   @relation(fields: [solicitante_id], references: [id], onDelete: Cascade)
   solicitante_id    String
   tratar_com        String?
   telefone          String    @default("")
   data_solicitacao  DateTime  @default(now())
-  tipoChamado       TipoChamado @relation(fields: [tipo_id], references: [id], onDelete: Restrict)
-  tipo_id           String
+  /// Legado: preenchido só nos chamados anteriores ao novo catálogo.
+  tipoChamado       TipoChamado? @relation(fields: [tipo_id], references: [id], onDelete: Restrict)
+  tipo_id           String?
+  categoria_id      String?
+  categoria         Categoria?    @relation(fields: [categoria_id], references: [id], onDelete: Restrict)
+  subcategoria_id   String?
+  subcategoria      Subcategoria? @relation(fields: [subcategoria_id], references: [id], onDelete: Restrict)
+  /// Nulo = ainda sem classificação completa (legado ou "Não encontrei"):
+  /// entra na fila de reclassificação.
+  solicitacao_id    String?
+  solicitacao       Solicitacao?  @relation(fields: [solicitacao_id], references: [id], onDelete: Restrict)
+  frente            FrenteAtendimento?
+  /// Revisado na reclassificação e sem serviço correspondente no catálogo
+  /// (ex.: Telefonia, descontinuada): sai da fila sem inventar classificação.
+  fora_catalogo     Boolean   @default(false)
   status            Int       @default(1)
   prioridade        Int       @default(1)
   observacoes       String    @db.Text
   servicos          Servico[]
+  anexos            Anexo[]
+  historicoStatus   HistoricoStatus[]
+  mensagens         Mensagem[]
 
+  @@index([data_solicitacao])
+  @@index([status])
   @@map("ordens")
+}
+
+/// Foto ou documento anexado ao chamado. O arquivo fica em disco
+/// (UPLOAD_DIR); fotos são convertidas para AVIF e perdem o EXIF.
+model Anexo {
+  id              String    @id @default(uuid())
+  ordem_id        String
+  ordem           Ordem     @relation(fields: [ordem_id], references: [id], onDelete: Cascade)
+  nome_original   String
+  /// Caminho relativo a UPLOAD_DIR.
+  caminho         String
+  miniatura       String?
+  mime            String
+  tamanho         Int
+  hash            String
+  enviado_por_id  String
+  enviadoPor      Usuario   @relation("AnexosEnviados", fields: [enviado_por_id], references: [id], onDelete: Restrict)
+  /// Preenchido quando o arquivo foi enviado junto com uma mensagem da conversa.
+  mensagem_id     String?
+  mensagem        Mensagem? @relation(fields: [mensagem_id], references: [id], onDelete: Cascade)
+  criadoEm        DateTime  @default(now())
+
+  @@index([ordem_id])
+  @@index([mensagem_id])
+  @@map("anexos")
+}
+
+/// Conversa do chamado entre o solicitante e a equipe técnica. Mensagens
+/// `interna` são notas da equipe: o solicitante (USR) não as vê.
+model Mensagem {
+  id          String    @id @default(uuid())
+  ordem_id    String
+  ordem       Ordem     @relation(fields: [ordem_id], references: [id], onDelete: Cascade)
+  autor_id    String
+  autor       Usuario   @relation("MensagensAutor", fields: [autor_id], references: [id], onDelete: Restrict)
+  texto       String    @db.Text
+  interna     Boolean   @default(false)
+  criadoEm    DateTime  @default(now())
+
+  anexos      Anexo[]
+
+  @@index([ordem_id, criadoEm])
+  @@map("mensagens")
+}
+
+/// Cada mudança de status do chamado. Base do TMA, do tempo até o primeiro
+/// atendimento e da demanda reprimida no painel. Só existe a partir da
+/// migração — para chamados antigos o painel usa as datas dos serviços.
+model HistoricoStatus {
+  id              String    @id @default(uuid())
+  ordem_id        String
+  ordem           Ordem     @relation(fields: [ordem_id], references: [id], onDelete: Cascade)
+  status_anterior Int?
+  status_novo     Int
+  usuario_id      String?
+  usuario         Usuario?  @relation("HistoricoStatusUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
+  criadoEm        DateTime  @default(now())
+
+  @@index([ordem_id])
+  @@index([criadoEm])
+  @@map("historico_status")
+}
+
+/// Trilha de alterações (reclassificação, catálogo, triagem...).
+model Auditoria {
+  id              String    @id @default(uuid())
+  entidade        String
+  entidade_id     String
+  acao            String
+  campo           String?
+  valor_anterior  String?   @db.Text
+  valor_novo      String?   @db.Text
+  usuario_id      String?
+  usuario         Usuario?  @relation("AuditoriaUsuario", fields: [usuario_id], references: [id], onDelete: SetNull)
+  criadoEm        DateTime  @default(now())
+
+  @@index([entidade, entidade_id])
+  @@index([criadoEm])
+  @@map("auditorias")
 }
 
 model HistoricoTecnico {
@@ -116,6 +308,8 @@ model Servico {
   avaliado_em         DateTime?
   status              Int                 @default(1)
   observacao          String?
+  /// Protocolo do acionamento da terceirizada ou do condomínio.
+  protocolo_acionamento String?
   historicoTecnicos   HistoricoTecnico[]
 
   @@map("servicos")

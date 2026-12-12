@@ -5,6 +5,9 @@ import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao, AcaoNaoAutorizada } from "@/shared/lib/permissao";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
+import { registrarAbertura } from "@/shared/lib/historico";
+import { ErroDeNegocio } from "@/shared/lib/resultado";
+import { PENDENTE, resolveClassificacao } from "@/shared/lib/classificacao";
 import { IUnidade } from "./unidade.services";
 import { IUsuario } from "./usuario.services";
 import { IServico } from "./servico.services";
@@ -20,8 +23,20 @@ export interface IOrdem {
     solicitante?: IUsuario;
     tratar_com?: string;
     data_solicitacao: Date;
-    tipo_id: string;
-    tipoChamado?: ITipoChamado;
+    /** Legado: nulo nos chamados abertos pelo catálogo novo. */
+    tipo_id: string | null;
+    tipoChamado?: ITipoChamado | null;
+    sala_id?: string | null;
+    categoria_id?: string | null;
+    categoria?: { id: string; nome: string; icone: string | null } | null;
+    subcategoria_id?: string | null;
+    subcategoria?: { id: string; nome: string } | null;
+    solicitacao_id?: string | null;
+    solicitacao?: { id: string; nome: string } | null;
+    frente?: 'PROPRIA' | 'TERCEIRIZADA' | 'CONDOMINIAL' | null;
+    fora_catalogo?: boolean;
+    /** Ainda falta completar a classificação (fila de reclassificação). */
+    classificacaoPendente?: boolean;
     status: number;
     prioridade: number;
     observacoes: string;
@@ -60,7 +75,9 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
     solicitante_id: string = '',
     andar: number = 0,
     sala: string = '',
-    tipo_id: string = ''
+    tipo_id: string = '',
+    /** Filtros da lista nova: categoria ('nenhuma' = sem categoria) e busca por número ou descrição. */
+    extras: { categoria_id?: string; busca?: string } = {},
 ): Promise<IPaginadoOrdem> {
     const usuario = await getUsuarioAtual();
     try {
@@ -78,6 +95,10 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
             // um dos 3 bugs aprovados pra correção, preservado como estava.
             ...(andar !== 0 && { sala }),
             ...(tipo_id !== '' && { tipo_id }),
+            ...(extras.categoria_id && { categoria_id: extras.categoria_id === 'nenhuma' ? null : extras.categoria_id }),
+            ...(extras.busca?.trim() && {
+                AND: [{ OR: [{ id: { contains: extras.busca.trim() } }, { observacoes: { contains: extras.busca.trim() } }] }],
+            }),
             ...(usuario.permissao === 'USR' && {
                 // usuario.unidade_id pode ser null (usuário sem unidade); o
                 // Nest original (com strictNullChecks desligado) deixava
@@ -98,6 +119,9 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
                 unidade: true,
                 solicitante: true,
                 tipoChamado: true,
+                categoria: { select: { id: true, nome: true, icone: true } },
+                subcategoria: { select: { id: true, nome: true } },
+                solicitacao: { select: { id: true, nome: true } },
                 servicos: { orderBy: { data_inicio: 'desc' }, include: { tecnico: true } },
             },
         });
@@ -122,6 +146,9 @@ async function buscarPorId(id: string): Promise<IOrdem> {
                 solicitante: true,
                 unidade: true,
                 tipoChamado: true,
+                categoria: { select: { id: true, nome: true, icone: true } },
+                subcategoria: { select: { id: true, nome: true } },
+                solicitacao: { select: { id: true, nome: true } },
                 servicos: {
                     include: {
                         suspensoes: true,
@@ -138,38 +165,88 @@ async function buscarPorId(id: string): Promise<IOrdem> {
         });
         if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada');
         const suspensaoAtiva = await prisma.servico.findFirst({ where: { ordem_id: id, status: 5 } });
-        return { ...ordem, suspensaoAtiva: !!suspensaoAtiva } as unknown as IOrdem;
+        const classificacaoPendente = await prisma.ordem.count({ where: { AND: [{ id }, PENDENTE] } }) > 0;
+        return { ...ordem, suspensaoAtiva: !!suspensaoAtiva, classificacaoPendente } as unknown as IOrdem;
     } catch {
         return undefined as unknown as IOrdem;
     }
 }
 
-async function criar(ordemDto: { unidade_id: string, andar: number, sala: string, tipo_id: string, observacoes: string, telefone: string, tratar_com?: string }): Promise<IOrdem | { error: string }> {
+export interface INovaOrdem {
+    unidade_id: string;
+    andar: number;
+    sala: string;
+    /** Sala do cadastro; quando vem, andar/sala em texto são copiados dela. */
+    sala_id?: string | null;
+    categoria_id?: string | null;
+    subcategoria_id?: string | null;
+    /** Nulo = "Não encontrei": vai para a triagem/reclassificação. */
+    solicitacao_id?: string | null;
+    /** Legado: só a tela antiga ainda envia. */
+    tipo_id?: string | null;
+    observacoes: string;
+    telefone: string;
+    tratar_com?: string;
+}
+
+async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> {
     const solicitante = await getUsuarioAtual();
     try {
         if (!solicitante) throw new AcaoNaoAutorizada('Operação não autorizada para este usuário.');
-        const unidade = await prisma.unidade.findUnique({ where: { id: ordemDto.unidade_id } });
-        if (!unidade) throw new AcaoNaoAutorizada('Unidade não encontrada');
-        const tipoChamado = await prisma.tipoChamado.findUnique({ where: { id: ordemDto.tipo_id } });
-        if (!tipoChamado) throw new AcaoNaoAutorizada('Tipo de chamado não encontrado');
+        const unidade = await prisma.unidade.findUnique({ where: { id: ordemDto.unidade_id ?? '' } });
+        if (!unidade) throw new ErroDeNegocio('Informe a unidade.');
+        if (ordemDto.tipo_id) {
+            const tipoChamado = await prisma.tipoChamado.findUnique({ where: { id: ordemDto.tipo_id } });
+            if (!tipoChamado) throw new ErroDeNegocio('Tipo de chamado não encontrado');
+        }
+        const classificacao = await resolveClassificacao(ordemDto);
+        if (!ordemDto.tipo_id && !classificacao.categoria_id) {
+            throw new ErroDeNegocio('Escolha ao menos a categoria do chamado.');
+        }
+        const observacoes = (ordemDto.observacoes ?? '').trim();
+        if (!classificacao.solicitacao_id && !ordemDto.tipo_id && observacoes.length < 10) {
+            throw new ErroDeNegocio('Descreva o que você precisa (pelo menos 10 caracteres): a equipe usa isso para classificar o chamado.');
+        }
+
+        let andar = Number(ordemDto.andar);
+        let sala = (ordemDto.sala ?? '').trim();
+        let sala_id: string | null = null;
+        if (ordemDto.sala_id) {
+            const cadastrada = await prisma.sala.findUnique({ where: { id: ordemDto.sala_id } });
+            if (!cadastrada || !cadastrada.status) throw new ErroDeNegocio('A sala escolhida não está mais disponível.');
+            andar = cadastrada.andar;
+            sala = cadastrada.nome;
+            sala_id = cadastrada.id;
+        }
+        if (!Number.isInteger(andar) || andar < -5 || andar > 60) throw new ErroDeNegocio('Andar inválido.');
+        if (!sala) throw new ErroDeNegocio('Informe a sala ou o local.');
+
         const id = await geraId();
-        const novaOrdem = await prisma.ordem.create({
+        const novaOrdem = await prisma.$transaction(async (tx) => {
+          const criada = await tx.ordem.create({
             data: {
                 id,
-                unidade_id: ordemDto.unidade_id,
+                unidade_id: unidade.id,
                 solicitante_id: solicitante.id,
-                andar: ordemDto.andar,
-                sala: ordemDto.sala,
-                tipo_id: ordemDto.tipo_id,
-                observacoes: ordemDto.observacoes,
-                telefone: ordemDto.telefone,
-                tratar_com: ordemDto.tratar_com,
+                andar,
+                sala,
+                sala_id,
+                tipo_id: ordemDto.tipo_id || null,
+                ...classificacao,
+                observacoes,
+                telefone: (ordemDto.telefone ?? '').trim(),
+                tratar_com: ordemDto.tratar_com?.trim() || null,
                 prioridade: 1,
             },
+          });
+          await registrarAbertura(tx, criada.id, solicitante.id);
+          return criada;
         });
         return novaOrdem as unknown as IOrdem;
     } catch (erro) {
-        return { error: (erro as Error).message };
+        if (erro instanceof ErroDeNegocio || erro instanceof AcaoNaoAutorizada) return { error: erro.message };
+        console.error(erro);
+        return { error: 'Não foi possível abrir o chamado. Tente novamente.' };
     }
 }
 
@@ -183,6 +260,9 @@ async function atualizar(id: string, ordemDto: { prioridade?: number, tipo_id?: 
         requerPermissao(usuario, ['DEV', 'ADM', 'TEC']);
         const ordem = await prisma.ordem.findUnique({ where: { id } });
         if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada');
+        // A tela antiga manda tipo_id '' quando o chamado é do catálogo novo
+        // (sem tipo): isso não deve apagar nem tentar gravar um tipo vazio.
+        if (!ordemDto.tipo_id) delete ordemDto.tipo_id;
         if (ordemDto.tipo_id) {
             const tipoChamado = await prisma.tipoChamado.findUnique({ where: { id: ordemDto.tipo_id } });
             if (!tipoChamado) throw new AcaoNaoAutorizada('Tipo de chamado não encontrado');

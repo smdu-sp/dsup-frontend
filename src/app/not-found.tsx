@@ -1,54 +1,21 @@
-"use client"
-import { ArrowBack } from '@mui/icons-material';
-import { Button, Card, CardContent, Sheet, Typography } from '@mui/joy';
 import Link from 'next/link';
-import React from 'react';
+import { ArrowLeft, SearchX } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
-export default function NotFound () {
-    return (
-        <Sheet
-            sx={{
-                height: "100vh",
-                width: "100%",
-                alignItems: "center",
-                justifyContent: "center",
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2
-            }}
-        >
-            <Typography level="h1" color='warning'>404</Typography>
-            <Card
-                variant="outlined"
-                color="warning"
-                size='lg'
-                invertedColors
-                sx={{
-                    boxShadow: 'lg',
-                    width: 400,
-                    maxWidth: '100%',
-                }}
-            >
-                <CardContent sx={{ gap: 2}}>
-                    <Typography level="title-lg">Página não encontrada</Typography>
-                    <Typography level="body-md">
-                    Parece que a página que você está procurando não existe ou foi movida.
-                    </Typography>
-                </CardContent>
-            </Card>
-            <Link href="/">
-                <Button
-                    startDecorator={<ArrowBack />}
-                    variant="plain"
-                    color='warning'
-                    sx={{
-                        ":hover": {
-                            bgcolor: "transparent"
-                        }
-                    }}
-                >Retornar ao início</Button>
-            </Link>
-        </Sheet>
-    );
+export default function NotFound() {
+	return (
+		<main className='flex min-h-svh flex-col items-center justify-center gap-4 bg-background px-6 text-center'>
+			<div className='grid size-14 place-items-center rounded-full bg-muted text-muted-foreground'>
+				<SearchX className='size-7' />
+			</div>
+			<div>
+				<p className='text-sm font-medium text-muted-foreground'>Erro 404</p>
+				<h1 className='text-2xl font-semibold'>Página não encontrada</h1>
+				<p className='mt-1 max-w-sm text-sm text-muted-foreground'>O endereço pode estar errado ou a página foi movida.</p>
+			</div>
+			<Button asChild variant='outline'>
+				<Link href='/'><ArrowLeft /> Voltar ao início</Link>
+			</Button>
+		</main>
+	);
 }

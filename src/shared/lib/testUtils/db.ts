@@ -2,11 +2,19 @@ import { prisma } from "@/shared/lib/prisma";
 import { $Enums } from "@prisma/client";
 
 export async function resetDb() {
+  await prisma.auditoria.deleteMany();
+  await prisma.historicoStatus.deleteMany();
+  await prisma.anexo.deleteMany();
+  await prisma.mensagem.deleteMany();
   await prisma.material.deleteMany();
   await prisma.suspensao.deleteMany();
   await prisma.historicoTecnico.deleteMany();
   await prisma.servico.deleteMany();
   await prisma.ordem.deleteMany();
+  await prisma.sala.deleteMany();
+  await prisma.solicitacao.deleteMany();
+  await prisma.subcategoria.deleteMany();
+  await prisma.categoria.deleteMany();
   await prisma.usuario.deleteMany();
   await prisma.unidade.deleteMany();
   await prisma.tipoChamado.deleteMany();

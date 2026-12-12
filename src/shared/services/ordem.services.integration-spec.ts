@@ -36,12 +36,90 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       expect(ordem.id).toMatch(/^\d{4}-\d{2}$/);
       expect(ordem.solicitante_id).toBe(seed.usr.id);
       expect(ordem.status).toBe(1);
+
+      const historico = await prisma.historicoStatus.findMany({ where: { ordem_id: ordem.id } });
+      expect(historico).toHaveLength(1);
+      expect(historico[0]).toMatchObject({ status_anterior: null, status_novo: 1, usuario_id: seed.usr.id });
     });
 
     it('recusa unidade inexistente', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await ordemServices.criar({ unidade_id: 'nao-existe', ...dtoBase() });
       expect('error' in resposta).toBe(true);
+    });
+  });
+
+  describe('criar pelo catálogo (assistente)', () => {
+    async function catalogo(frente: 'PROPRIA' | 'CONDOMINIAL' = 'PROPRIA') {
+      const categoria = await prisma.categoria.create({ data: { nome: 'Elétrica' } });
+      const subcategoria = await prisma.subcategoria.create({ data: { categoria_id: categoria.id, nome: 'Iluminação' } });
+      const solicitacao = await prisma.solicitacao.create({ data: { subcategoria_id: subcategoria.id, nome: 'Lâmpada', frente_padrao: frente } });
+      const outraCategoria = await prisma.categoria.create({ data: { nome: 'Hidráulica' } });
+      return { categoria, subcategoria, solicitacao, outraCategoria };
+    }
+    const local = () => ({ andar: 19, sala: '1904', observacoes: '', telefone: '3113-1234' });
+
+    it('deriva categoria/subcategoria/frente da solicitação, sem tipo legado', async () => {
+      const c = await catalogo('CONDOMINIAL');
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id });
+      expect('error' in r).toBe(false);
+      const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (r as ordemServices.IOrdem).id } });
+      expect(gravada).toMatchObject({
+        tipo_id: null, categoria_id: c.categoria.id, subcategoria_id: c.subcategoria.id,
+        solicitacao_id: c.solicitacao.id, frente: 'CONDOMINIAL', andar: 19, sala: '1904',
+      });
+    });
+
+    it('recusa classificação inconsistente (solicitação de outra categoria)', async () => {
+      const c = await catalogo();
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), categoria_id: c.outraCategoria.id, solicitacao_id: c.solicitacao.id });
+      expect(r).toEqual({ error: 'Classificação do chamado inconsistente.' });
+    });
+
+    it('recusa serviço desativado', async () => {
+      const c = await catalogo();
+      await prisma.subcategoria.update({ where: { id: c.subcategoria.id }, data: { status: false } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id });
+      expect('error' in r && r.error).toMatch(/não está mais disponível/);
+    });
+
+    it('"Não encontrei": aceita só a categoria, mas exige descrição', async () => {
+      const c = await catalogo();
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const semDescricao = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), categoria_id: c.categoria.id });
+      expect('error' in semDescricao && semDescricao.error).toMatch(/Descreva/);
+      const ok = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), categoria_id: c.categoria.id, observacoes: 'Barulho estranho no quadro de luz' });
+      expect('error' in ok).toBe(false);
+      const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (ok as ordemServices.IOrdem).id } });
+      expect(gravada).toMatchObject({ categoria_id: c.categoria.id, subcategoria_id: null, solicitacao_id: null, frente: null });
+    });
+
+    it('sem categoria nem tipo é recusado', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), observacoes: 'Qualquer coisa aqui' });
+      expect('error' in r && r.error).toMatch(/categoria/);
+    });
+
+    it('com sala cadastrada, copia andar e nome da sala', async () => {
+      const c = await catalogo();
+      const sala = await prisma.sala.create({ data: { andar: 8, nome: 'Copa' } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala: 'ignorado', sala_id: sala.id, solicitacao_id: c.solicitacao.id });
+      const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (r as ordemServices.IOrdem).id } });
+      expect(gravada).toMatchObject({ sala_id: sala.id, andar: 8, sala: 'Copa' });
+    });
+
+    it('atualizar com tipo_id vazio (tela antiga) não apaga nem quebra', async () => {
+      const c = await catalogo();
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id });
+      const id = (r as ordemServices.IOrdem).id;
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const atualizada = await ordemServices.atualizar(id, { prioridade: 3, tipo_id: '' });
+      expect(atualizada).toMatchObject({ prioridade: 3, tipo_id: null });
     });
   });
 
@@ -92,6 +170,25 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const ids = resposta.data.map((o) => o.id);
       expect(ids).toContain(ordemPropria.id);
       expect(ids).toContain(ordemOutraUnidade.id);
+    });
+
+    it('filtros novos: busca por número/descrição e categoria, sem furar o escopo do USR', async () => {
+      const cat = await prisma.categoria.create({ data: { nome: 'Elétrica' } });
+      await prisma.ordem.update({ where: { id: ordemOutraUnidade.id }, data: { categoria_id: cat.id } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      const porTexto = await ordemServices.buscarTudo(0, 1, 10, '', '', 0, '', '', { busca: 'outra unidade' });
+      expect(porTexto.data.map((o) => o.id)).toEqual([ordemOutraUnidade.id]);
+      const porNumero = await ordemServices.buscarTudo(0, 1, 10, '', '', 0, '', '', { busca: ordemPropria.id });
+      expect(porNumero.data.map((o) => o.id)).toEqual([ordemPropria.id]);
+      const porCategoria = await ordemServices.buscarTudo(0, 1, 10, '', '', 0, '', '', { categoria_id: cat.id });
+      expect(porCategoria.data.map((o) => o.id)).toEqual([ordemOutraUnidade.id]);
+      const semCategoria = await ordemServices.buscarTudo(0, 1, 10, '', '', 0, '', '', { categoria_id: 'nenhuma' });
+      expect(semCategoria.data.map((o) => o.id)).not.toContain(ordemOutraUnidade.id);
+
+      // USR buscando o texto de um chamado de outra unidade não encontra nada.
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const usr = await ordemServices.buscarTudo(0, 1, 10, '', '', 0, '', '', { busca: 'outra unidade' });
+      expect(usr.total).toBe(0);
     });
 
     it('fix: status NaN não quebra mais buscarTudo', async () => {

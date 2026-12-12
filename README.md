@@ -13,9 +13,17 @@ Dois bancos MySQL via Prisma:
 - `sgu/schema.prisma` — banco institucional legado, só leitura (`SGU_DATABASE_URL`),
   gerado num client separado (`@prisma/sgu/client`).
 
-`npm run postinstall` regenera os dois clients Prisma — rode manualmente
-(`npm run postinstall`) se `node_modules/@prisma/sgu/client` sumir depois de
-um `npm install`.
+`npm run postinstall` regenera os dois clients Prisma. O client do SGU é gerado
+em `src/generated/sgu` (fora do `node_modules`, que o npm limpava a cada
+install); o `npm run build` já roda o postinstall antes.
+
+**Anexos dos chamados**: ficam em disco, na pasta `UPLOAD_DIR` (padrão:
+`./uploads`, ignorada pelo git), em `AAAA/MM/<uuid>.<ext>`. Fotos são
+convertidas para AVIF (máx. 2048 px, sem EXIF/GPS) com miniatura de 400 px;
+PDFs são guardados como vieram. Só saem pela rota `/api/anexos/[id]`, que
+confere se o usuário pode ver o chamado. Em produção, aponte `UPLOAD_DIR` para
+um volume persistente e inclua essa pasta no backup (o banco guarda só o
+caminho relativo).
 
 **Testes**: `npm run test:integration` (Jest, contra um banco de teste MySQL
 descartável — configure `.env.test.local`) e `npm run test:e2e` (Playwright).

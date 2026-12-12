@@ -1,0 +1,34 @@
+import { CirclePlus } from 'lucide-react';
+import { PageHeader, PageShell } from '@/components/page-shell';
+import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
+import { prisma } from '@/shared/lib/prisma';
+import { listarArvore } from '@/shared/services/catalogo.services';
+import { listarAtivas } from '@/shared/services/sala.services';
+import { AssistenteChamado } from './_components/assistente-chamado';
+
+export const metadata = { title: 'Novo chamado | DSUP Chamados' };
+
+export default async function NovoChamadoPage() {
+	const usuario = await getUsuarioAtual();
+	const [arvore, salas, unidades, ultimo] = await Promise.all([
+		listarArvore(false),
+		listarAtivas(),
+		prisma.unidade.findMany({ where: { status: true }, orderBy: { sigla: 'asc' }, select: { id: true, nome: true, sigla: true } }),
+		// Telefone do último chamado do usuário, para não precisar digitar de novo.
+		usuario
+			? prisma.ordem.findFirst({ where: { solicitante_id: usuario.id }, orderBy: { data_solicitacao: 'desc' }, select: { telefone: true } })
+			: null,
+	]);
+
+	return (
+		<PageShell max='wide'>
+			<PageHeader icon={CirclePlus} title='Novo chamado' />
+			<AssistenteChamado
+				arvore={arvore}
+				salas={salas}
+				unidades={unidades}
+				padrao={{ unidade_id: usuario?.unidade_id ?? '', telefone: ultimo?.telefone ?? '' }}
+			/>
+		</PageShell>
+	);
+}

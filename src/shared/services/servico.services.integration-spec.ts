@@ -34,6 +34,37 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
     await prisma.$disconnect();
   });
 
+  describe('histórico de status (base do TMA no painel)', () => {
+    it('grava cada transição: atribuição (1→2), finalização (2→3) e avaliação (3→4)', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const servico = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      await servicoServices.finalizarServico(servico.id);
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      await servicoServices.avaliarServico(servico.id, { status: 3, observacao: 'ok' });
+
+      const historico = await prisma.historicoStatus.findMany({ where: { ordem_id: ordemId }, orderBy: { criadoEm: 'asc' } });
+      expect(historico.map((h) => [h.status_anterior, h.status_novo])).toEqual([[1, 2], [2, 3], [3, 4]]);
+      expect(historico.map((h) => h.usuario_id)).toEqual([seed.tec.id, seed.tec.id, seed.usr.id]);
+    });
+
+    it('avaliação recusada devolve o chamado para Aberto (3→1) e registra', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const servico = await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      await servicoServices.finalizarServico(servico.id);
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      await servicoServices.avaliarServico(servico.id, { status: 4, observacao: 'não resolveu' });
+
+      const ultimo = await prisma.historicoStatus.findFirst({ where: { ordem_id: ordemId }, orderBy: { criadoEm: 'desc' } });
+      expect([ultimo?.status_anterior, ultimo?.status_novo]).toEqual([3, 1]);
+    });
+
+    it('operação recusada não grava histórico', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      await servicoServices.criar({ ordem_id: ordemId, prioridade: 1 });
+      expect(await prisma.historicoStatus.count({ where: { ordem_id: ordemId } })).toBe(0);
+    });
+  });
+
   describe('criar (atribuir chamado)', () => {
     it('TEC se auto-atribui (tecnico_id omitido)', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);

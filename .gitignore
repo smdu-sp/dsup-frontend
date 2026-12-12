@@ -42,3 +42,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# client Prisma do SGU (gerado por npm run postinstall / prisma generate)
+/src/generated
+
+# anexos dos chamados (UPLOAD_DIR padrão em desenvolvimento)
+/uploads

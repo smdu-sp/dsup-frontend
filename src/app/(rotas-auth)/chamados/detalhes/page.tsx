@@ -1,9 +1,6 @@
-'use client'
+import { redirect } from 'next/navigation';
 
-import ChamadoDetalhes from './[id]/page';
-
-export const dynamicParams = true
-
-export default function ChamadoNovo(props: any) {
-    return ChamadoDetalhes(props);
+// O formulário único de abertura foi substituído pelo assistente em etapas.
+export default function ChamadoNovoLegado() {
+    redirect('/chamados/novo');
 }

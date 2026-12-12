@@ -1,6 +1,7 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../node_modules/@prisma/sgu/client"
+  // Fora do node_modules: o npm apagava a pasta a cada install (não é um pacote).
+  output   = "../src/generated/sgu"
 }
 
 datasource db {

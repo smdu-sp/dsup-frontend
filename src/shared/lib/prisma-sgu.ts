@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/sgu/client';
+import { PrismaClient } from '@/generated/sgu';
 
 const globalForPrismaSgu = globalThis as unknown as { prismaSgu?: PrismaClient };
 

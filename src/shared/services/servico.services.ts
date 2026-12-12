@@ -4,6 +4,7 @@ import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao, ehTecnico, AcaoNaoAutorizada } from "@/shared/lib/permissao";
 import { emailAtualizacaoChamado, enviaEmail } from "@/shared/lib/mail";
+import { mudarStatusOrdem } from "@/shared/lib/historico";
 import { IUsuario } from "./usuario.services";
 import { IOrdem } from "./ordem.services";
 import * as ordemServices from "./ordem.services";
@@ -89,7 +90,7 @@ async function criar(servicoDto: { ordem_id: string, prioridade: number, tecnico
         if (!ordem) throw new AcaoNaoAutorizada('Ordem de Serviço não encontrada.');
 
         const novoServico = await prisma.servico.create({ data: { tecnico_id, ordem_id: servicoDto.ordem_id } });
-        await prisma.ordem.update({ where: { id: ordem.id }, data: { status: 2, prioridade: servicoDto.prioridade } });
+        await mudarStatusOrdem(ordem.id, 2, usuario.id, { prioridade: servicoDto.prioridade });
 
         const corpo = emailAtualizacaoChamado(
             ordem.solicitante!.nome.split(' ')[0],
@@ -116,7 +117,7 @@ async function finalizarServico(id: string): Promise<IServico> {
         if (suspensaoAtiva) throw new AcaoNaoAutorizada('Serviço possui suspensão ativa.');
 
         const finalizado = await prisma.servico.update({ where: { id }, data: { status: 2, data_fim: new Date() } });
-        const ordem = await prisma.ordem.update({ where: { id: servico.ordem_id }, data: { status: 3 }, include: { solicitante: true } });
+        const ordem = await mudarStatusOrdem(servico.ordem_id, 3, usuario.id);
 
         const corpo = emailAtualizacaoChamado(
             ordem.solicitante.nome.split(' ')[0],
@@ -156,7 +157,7 @@ async function avaliarServico(id: string, avaliarServicoDto: { status: number, o
             where: { id },
             data: { ...avaliarServicoDto, avaliado_em: new Date() },
         });
-        await prisma.ordem.update({ where: { id: ordem.id }, data: { status: avaliarServicoDto.status === 3 ? 4 : 1 } });
+        await mudarStatusOrdem(ordem.id, avaliarServicoDto.status === 3 ? 4 : 1, usuario.id);
         return avaliado as unknown as IServico;
     } catch {
         return undefined as unknown as IServico;

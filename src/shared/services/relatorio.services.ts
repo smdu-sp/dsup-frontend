@@ -9,6 +9,10 @@ export interface IChamadoPeriodoAno {
     '#': string;
     Prioridade: string;
     Tipo: string;
+    Categoria: string;
+    Subcategoria: string;
+    'Solicitação': string;
+    Frente: string;
     Status: string;
     Unidade: string;
     Andar: string;
@@ -30,6 +34,7 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
         requerPermissao(usuario, ['ADM']);
 
         const prioridades = ['', 'Baixa', 'Média', 'Alta', 'Urgente'];
+        const frentes = { PROPRIA: 'Execução própria', TERCEIRIZADA: 'Terceirizada', CONDOMINIAL: 'Condominial' } as const;
         const status = ['', 'Aberto', 'Em Andamento', 'Aguardando avaliação', 'Concluído'];
 
         if (!ano_fim) ano_fim = ano_inicio;
@@ -55,6 +60,10 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
                 data_solicitacao: true,
                 prioridade: true,
                 tipoChamado: { select: { nome: true } },
+                categoria: { select: { nome: true } },
+                subcategoria: { select: { nome: true } },
+                solicitacao: { select: { nome: true } },
+                frente: true,
                 status: true,
                 solicitante: { select: { nome: true } },
                 unidade: { select: { sigla: true } },
@@ -69,7 +78,12 @@ async function listarChamadosPeriodoAno(ano_inicio: number = 2024, ano_fim: numb
             Finalizado: chamado.status === 4 ? 'Sim' : 'Não',
             '#': chamado.id,
             Prioridade: prioridades[chamado.prioridade],
-            Tipo: chamado.tipoChamado.nome,
+            // Tipo: classificação legada (só chamados antigos).
+            Tipo: chamado.tipoChamado?.nome ?? '',
+            Categoria: chamado.categoria?.nome ?? '',
+            Subcategoria: chamado.subcategoria?.nome ?? '',
+            'Solicitação': chamado.solicitacao?.nome ?? '',
+            Frente: chamado.frente ? frentes[chamado.frente] : '',
             Status: status[chamado.status],
             Unidade: chamado.unidade.sigla,
             Andar: String(chamado.andar),

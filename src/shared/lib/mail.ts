@@ -40,3 +40,28 @@ export async function enviaEmail(
     console.log(error);
   }
 }
+
+const escapaHtml = (texto: string) =>
+  texto.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+/** Aviso de nova mensagem na conversa do chamado. O texto é escapado (vem do usuário). */
+export function emailMensagemChamado(
+  nome: string,
+  num_chamado: string,
+  autor: string,
+  texto: string,
+  link: string
+) {
+  const trecho = texto.length > 600 ? `${texto.slice(0, 600)}…` : texto;
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nova mensagem no chamado ${escapaHtml(num_chamado)}</title>
+<body style="margin:0;padding:24px 8px;background:#f4f5f6;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.4;color:#1f2937">
+<div style="max-width:600px;margin:0 auto;background:#fff;border:1px solid #eaebed;border-radius:16px;padding:24px">
+<h3 style="margin-top:0">Olá, ${escapaHtml(nome)}</h3>
+<p>${escapaHtml(autor)} escreveu no chamado <strong>${escapaHtml(num_chamado)}</strong>:</p>
+<blockquote style="margin:0 0 20px;padding:12px 16px;border-left:4px solid #0a3299;background:#f3f5fb;border-radius:8px;white-space:pre-wrap">${escapaHtml(trecho)}</blockquote>
+<p><a href="${encodeURI(link)}" target="_blank" style="display:inline-block;background:#0a3299;color:#fff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:6px">Responder no sistema</a></p>
+<p style="color:#6b7280;font-size:13px;margin-bottom:0">Responda pelo sistema: respostas a este e-mail não são lidas.</p>
+</div>
+<p style="text-align:center;color:#9a9ea6;font-size:13px">SMUL - Secretaria Municipal de Urbanismo e Licenciamento · DSUP Chamados</p>
+</body></html>`;
+}
