@@ -3,7 +3,7 @@
 import { $Enums } from "@prisma/client";
 import { prisma } from "@/shared/lib/prisma";
 import { prismaSgu } from "@/shared/lib/prisma-sgu";
-import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
+import { getUsuarioAtual, getUsuarioReal } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
 import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
@@ -209,6 +209,14 @@ async function atualizar(id: string, data: IUpdateUsuario): Promise<Resultado<IU
         if (!usuarioLogado) throw new AcaoNaoAutorizada(SEM_SESSAO);
         if (['TEC', 'USR'].includes(usuarioLogado.permissao) && id !== usuarioLogado.id) {
             throw new AcaoNaoAutorizada('Você só pode alterar o seu próprio cadastro.');
+        }
+        if (id === usuarioLogado.id && (data.permissao !== undefined || data.atuaComoTecnico !== undefined)) {
+            // Com "Ver como" ligado o perfil em uso é o simulado: salvar o próprio
+            // cadastro assim gravaria o perfil simulado (ou o rebaixaria) de verdade.
+            const real = await getUsuarioReal();
+            if (real && real.permissao !== usuarioLogado.permissao) {
+                throw new ErroDeNegocio("Para alterar o seu próprio perfil, saia do \"Ver como\" primeiro.");
+            }
         }
         const atual = await buscaExistente(id);
         if (data.permissao && !Object.keys($Enums.Permissao).includes(data.permissao)) throw new ErroDeNegocio('Perfil inválido.');

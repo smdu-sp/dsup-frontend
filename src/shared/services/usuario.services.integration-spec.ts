@@ -4,8 +4,9 @@ import * as usuarioServices from './usuario.services';
 import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
-import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
+import { getUsuarioAtual, getUsuarioReal } from '@/shared/lib/getUsuarioAtual';
 const mockedGetUsuarioAtual = getUsuarioAtual as jest.MockedFunction<typeof getUsuarioAtual>;
+const mockedGetUsuarioReal = getUsuarioReal as jest.MockedFunction<typeof getUsuarioReal>;
 
 describe('usuario.services (integração, porta do Nest para Prisma direto)', () => {
   let seed: UsuariosSeed;
@@ -120,6 +121,17 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       const resposta = await usuarioServices.atualizar(seed.tec.id, { permissao: 'ADM' });
       expect(dados(resposta).permissao).toBe('TEC');
+    });
+
+    it('com "Ver como" ligado não altera o próprio perfil (DEV vendo como ADM não se rebaixa)', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue({ ...seed.dev, permissao: 'ADM' });
+      mockedGetUsuarioReal.mockResolvedValue(seed.dev);
+      const resposta = await usuarioServices.atualizar(seed.dev.id, { permissao: 'DEV', unidade_id: seed.unidade.id });
+      expect(erro(resposta)).toBe('Para alterar o seu próprio perfil, saia do "Ver como" primeiro.');
+      expect((await prisma.usuario.findUnique({ where: { id: seed.dev.id } }))?.permissao).toBe('DEV');
+
+      // Só a unidade continua permitida.
+      dados(await usuarioServices.atualizar(seed.dev.id, { unidade_id: seed.unidade.id }));
     });
   });
 

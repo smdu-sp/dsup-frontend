@@ -18,13 +18,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui
 import { abreviaNome, reduzNome } from '@/lib/nomes';
 import { abrirPreferenciasCookies } from '@/lib/privacidade/consentimento';
 import type { UsuarioShell } from '@/components/main';
-
-const NOMES_PERFIL: Record<UsuarioShell['permissao'], string> = {
-	DEV: 'Desenvolvedor',
-	ADM: 'Administrador',
-	TEC: 'Técnico',
-	USR: 'Usuário',
-};
+import { NOMES_PERFIL, SubmenuVerComo } from '@/components/ver-como';
 
 export function NavUser({ usuario }: { usuario: UsuarioShell }) {
 	const { setTheme, resolvedTheme } = useTheme();
@@ -44,6 +38,7 @@ export function NavUser({ usuario }: { usuario: UsuarioShell }) {
 								<span className='truncate text-[13px] font-semibold'>{reduzNome(usuario.nome)}</span>
 								<span className='truncate text-[11px] text-muted-foreground'>
 									{NOMES_PERFIL[usuario.permissao]}
+									{usuario.simulando && ' (simulado)'}
 									{usuario.unidade ? ` · ${usuario.unidade}` : ''}
 								</span>
 							</div>
@@ -77,6 +72,14 @@ export function NavUser({ usuario }: { usuario: UsuarioShell }) {
 								{resolvedTheme === 'dark' ? <Sun /> : <Moon />}
 								Alternar tema
 							</DropdownMenuItem>
+							{usuario.perfisSimulaveis.length > 0 && (
+								<SubmenuVerComo
+									perfilReal={usuario.perfilReal}
+									perfil={usuario.permissao}
+									simulando={usuario.simulando}
+									opcoes={usuario.perfisSimulaveis}
+								/>
+							)}
 						</DropdownMenuGroup>
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>

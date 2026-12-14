@@ -80,6 +80,14 @@ export const ARMAZENAMENTO: ItemArmazenamento[] = [
 		fornecedor: 'Próprio',
 	},
 	{
+		nome: `${PACOTE}.ver-como`,
+		tipo: 'cookie',
+		categoria: 'necessario',
+		finalidade: 'Só para administradores: guarda o perfil escolhido em "Ver como", quando ligado por eles.',
+		duracao: 'Sessão do navegador',
+		fornecedor: 'Próprio',
+	},
+	{
 		nome: 'sidebar_state',
 		tipo: 'cookie',
 		categoria: 'funcional',
