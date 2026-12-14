@@ -13,7 +13,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AJUDA } from '@/lib/ajuda';
 import { rotuloAndar } from '@/lib/andar';
@@ -27,16 +26,21 @@ import { BuscaServico, type ResultadoBusca } from './busca-servico';
 import { CartaoOpcao } from './cartao-opcao';
 import { SeletorUnidade, type UnidadeOpcao } from './seletor-unidade';
 
-type Etapa = 'categoria' | 'subcategoria' | 'solicitacao' | 'local' | 'detalhes' | 'revisao';
+type Etapa = 'categoria' | 'subcategoria' | 'solicitacao' | 'andar' | 'sala' | 'detalhes' | 'revisao';
 const ETAPAS: { id: Etapa; rotulo: string }[] = [
 	{ id: 'categoria', rotulo: 'Categoria' },
 	{ id: 'subcategoria', rotulo: 'Subcategoria' },
 	{ id: 'solicitacao', rotulo: 'Serviço' },
-	{ id: 'local', rotulo: 'Local' },
+	{ id: 'andar', rotulo: 'Andar' },
+	{ id: 'sala', rotulo: 'Sala' },
 	{ id: 'detalhes', rotulo: 'Detalhes' },
 	{ id: 'revisao', rotulo: 'Revisão' },
 ];
 
+/** Número curto do andar para os botões: 19, T (térreo), S1 (subsolo). */
+function siglaAndar(andar: number) {
+	return andar > 0 ? String(andar) : andar === 0 ? 'T' : `S${Math.abs(andar)}`;
+}
 
 interface SalaOpcao { id: string; andar: number; nome: string }
 
@@ -51,7 +55,8 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	arvore: ICategoriaCatalogo[];
 	salas: SalaOpcao[];
 	unidades: UnidadeOpcao[];
-	padrao: { unidade_id: string; telefone: string };
+	/** sala_id: sala do último chamado do usuário, só para lembrar (não vem marcada). */
+	padrao: { unidade_id: string; telefone: string; sala_id: string | null };
 }) {
 	const [etapa, setEtapa] = useState<Etapa>('categoria');
 	const [categoria, setCategoria] = useState<ICategoriaCatalogo | null>(null);
@@ -75,12 +80,18 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 
 	// ---- local ---------------------------------------------------------
 	// Andar e sala vêm só do cadastro: aparecem os andares ativos que têm sala ativa.
-	const andares = useMemo(() => [...new Set(salas.map((s) => s.andar))].sort((a, b) => a - b), [salas]);
+	const andares = useMemo(() => {
+		const contagem = new Map<number, number>();
+		for (const s of salas) contagem.set(s.andar, (contagem.get(s.andar) ?? 0) + 1);
+		return [...contagem].map(([numero, total]) => ({ numero, total })).sort((a, b) => a.numero - b.numero);
+	}, [salas]);
 	const andarNumero = Number.parseInt(andar, 10);
 	const salasDoAndar = useMemo(() => salas.filter((s) => s.andar === andarNumero), [salas, andarNumero]);
 	const salaEscolhida = salasDoAndar.find((s) => s.id === salaId);
 	const nomeSala = salaEscolhida?.nome ?? '';
 	const unidade = unidades.find((u) => u.id === unidadeId);
+	/** Último local usado pelo usuário: ganha um selo de lembrete, sem vir marcado. */
+	const ultimaSala = salas.find((s) => s.id === padrao.sala_id);
 
 	// ---- navegação ------------------------------------------------------
 	const temSubcategorias = !!categoria?.subcategorias.length;
@@ -95,45 +106,49 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 
 	function escolherCategoria(c: ICategoriaCatalogo) {
 		setCategoria(c); setSubcategoria(null); setSolicitacao(null); setNaoEncontrei(false);
-		irPara(c.subcategorias.length ? 'subcategoria' : 'local');
+		irPara(c.subcategorias.length ? 'subcategoria' : 'andar');
 	}
 	function escolherSubcategoria(s: ISubcategoriaCatalogo | null) {
 		setSubcategoria(s); setSolicitacao(null); setNaoEncontrei(!s);
-		irPara(s && s.solicitacoes.length ? 'solicitacao' : 'local');
+		irPara(s && s.solicitacoes.length ? 'solicitacao' : 'andar');
 	}
 	function escolherSolicitacao(s: ISolicitacaoCatalogo | null) {
 		setSolicitacao(s); setNaoEncontrei(!s);
-		irPara('local');
+		irPara('andar');
 	}
 	function escolherBusca(r: ResultadoBusca) {
 		setCategoria(r.categoria); setSubcategoria(r.subcategoria); setSolicitacao(r.solicitacao); setNaoEncontrei(false);
-		irPara('local');
+		irPara('andar');
+	}
+	function escolherAndar(numero: number) {
+		// Trocar de andar desfaz a sala: ela é sempre escolhida dentro do andar.
+		if (numero !== andarNumero) setSalaId('');
+		setAndar(String(numero));
+		irPara('sala');
+	}
+	function escolherSala(id: string) {
+		setSalaId(id);
+		irPara('detalhes');
 	}
 
 	function anterior(): Etapa | null {
 		switch (etapa) {
 			case 'subcategoria': return 'categoria';
 			case 'solicitacao': return 'subcategoria';
-			case 'local':
+			case 'andar':
 				if (subcategoria && temSolicitacoes) return 'solicitacao';
 				if (temSubcategorias) return 'subcategoria';
 				return 'categoria';
-			case 'detalhes': return 'local';
+			case 'sala': return 'andar';
+			case 'detalhes': return 'sala';
 			case 'revisao': return 'detalhes';
 			default: return null;
 		}
 	}
 
-	function validaLocal() {
-		const e: Record<string, string> = {};
-		if (!unidadeId) e.unidade = 'Escolha a unidade.';
-		if (!andar) e.andar = 'Escolha o andar.';
-		if (!salaEscolhida) e.sala = andar ? 'Escolha a sala.' : 'Escolha o andar primeiro.';
-		setErros(e);
-		return Object.keys(e).length === 0;
-	}
 	function validaDetalhes() {
 		const e: Record<string, string> = {};
+		if (!unidadeId) e.unidade = 'Escolha a unidade.';
 		if (precisaDescrever && observacoes.trim().length < 10) e.observacoes = 'Descreva o que você precisa (pelo menos 10 caracteres).';
 		if (telefone.replace(/\D/g, '').length < 4) e.telefone = 'Informe um telefone ou ramal para contato.';
 		setErros(e);
@@ -141,7 +156,9 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	}
 
 	async function abrirChamado() {
-		if (!categoria || !validaLocal() || !validaDetalhes()) return;
+		if (!categoria) return;
+		if (!salaEscolhida) { irPara(andar ? 'sala' : 'andar'); return; }
+		if (!validaDetalhes()) { irPara('detalhes'); return; }
 		setEnviando(true);
 		try {
 			const resposta = await ordemServices.criar({
@@ -304,46 +321,67 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 					</Passo>
 				)}
 
-				{etapa === 'local' && (
-					<Passo titulo='Onde deve ser o atendimento?' ajuda={<Ajuda {...AJUDA.novo.local} />}>
-						<div className='grid max-w-3xl gap-5 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2'>
-							<Campo rotulo='Unidade' id='unidade' erro={erros.unidade} className='sm:col-span-2'>
-								<SeletorUnidade id='unidade' unidades={unidades} valor={unidadeId} onChange={setUnidadeId} />
-							</Campo>
-							<Campo rotulo='Andar' id='andar' erro={erros.andar}>
-								<Select value={andar} onValueChange={(v) => { setAndar(v); setSalaId(''); setErros((e) => ({ ...e, andar: '', sala: '' })); }} disabled={andares.length === 0}>
-									<SelectTrigger id='andar' className='h-10 w-full'><SelectValue placeholder='Escolha o andar' /></SelectTrigger>
-									<SelectContent>
-										{andares.map((a) => <SelectItem key={a} value={String(a)}>{rotuloAndar(a)}</SelectItem>)}
-									</SelectContent>
-								</Select>
-							</Campo>
-							<Campo rotulo='Sala' id='sala' erro={erros.sala}>
-								<Select key={andar} value={salaId} onValueChange={(v) => { setSalaId(v); setErros((e) => ({ ...e, sala: '' })); }} disabled={!andar}>
-									<SelectTrigger id='sala' className='h-10 w-full'>
-										<SelectValue placeholder={andar ? 'Escolha a sala' : 'Escolha o andar primeiro'} />
-									</SelectTrigger>
-									<SelectContent>
-										{salasDoAndar.map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
-									</SelectContent>
-								</Select>
-							</Campo>
-							{andares.length === 0 ? (
-								<p role='alert' className='rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive sm:col-span-2'>
-									Ainda não há salas cadastradas para abrir chamados. Avise a administração do sistema.
-								</p>
-							) : (
-								<p className='text-xs text-muted-foreground sm:col-span-2'>
-									Não achou o andar ou a sala? Avise a administração do sistema para cadastrar.
-								</p>
-							)}
+				{etapa === 'andar' && (
+					<Passo titulo='Em qual andar é o atendimento?' subtitulo='Confira o andar com atenção: é para lá que o técnico vai.' ajuda={<Ajuda {...AJUDA.novo.andar} />}>
+						{andares.length === 0 ? (
+							<p role='alert' className='max-w-3xl rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive'>
+								Ainda não há salas cadastradas para abrir chamados. Avise a administração do sistema.
+							</p>
+						) : (
+							<>
+								<div className='grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'>
+									{andares.map((a, i) => (
+										<BotaoLocal
+											key={a.numero} indice={i}
+											destaque={siglaAndar(a.numero)}
+											titulo={rotuloAndar(a.numero)}
+											detalhe={`${a.total} ${a.total === 1 ? 'sala' : 'salas'}`}
+											lembrete={ultimaSala?.andar === a.numero}
+											selecionado={andarNumero === a.numero}
+											onClick={() => escolherAndar(a.numero)}
+										/>
+									))}
+								</div>
+								<NaoAchouLocal />
+							</>
+						)}
+					</Passo>
+				)}
+
+				{etapa === 'sala' && (
+					<Passo titulo={`Em qual sala do ${rotuloAndar(andarNumero)}?`} ajuda={<Ajuda {...AJUDA.novo.sala} />}>
+						<div className='mb-4 flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3'>
+							<span className='grid size-10 shrink-0 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground tabular-nums'>
+								{siglaAndar(andarNumero)}
+							</span>
+							<p className='min-w-48 flex-1 text-sm'>
+								Andar escolhido: <strong>{rotuloAndar(andarNumero)}</strong>.
+								<span className='block text-muted-foreground'>Se não for este, troque antes de escolher a sala.</span>
+							</p>
+							<Button variant='outline' size='sm' className='max-sm:w-full' onClick={() => irPara('andar')}>Trocar andar</Button>
 						</div>
+						<div className='grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'>
+							{salasDoAndar.map((s, i) => (
+								<BotaoLocal
+									key={s.id} indice={i}
+									titulo={s.nome}
+									lembrete={ultimaSala?.id === s.id}
+									selecionado={salaId === s.id}
+									onClick={() => escolherSala(s.id)}
+								/>
+							))}
+						</div>
+						<NaoAchouLocal />
 					</Passo>
 				)}
 
 				{etapa === 'detalhes' && (
 					<Passo titulo='Conte um pouco mais'>
 						<div className='grid max-w-3xl gap-5 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2'>
+							<Campo rotulo='Unidade solicitante' id='unidade' erro={erros.unidade} className='sm:col-span-2'
+								dica='Vem preenchida com a sua; troque se o chamado for para outra unidade.'>
+								<SeletorUnidade id='unidade' unidades={unidades} valor={unidadeId} onChange={setUnidadeId} />
+							</Campo>
 							<Campo
 								rotulo={precisaDescrever ? 'Descrição do que você precisa' : 'Detalhes (opcional)'}
 								id='observacoes' erro={erros.observacoes} className='sm:col-span-2'
@@ -376,9 +414,9 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 								<p className='text-sm text-muted-foreground'>{[categoria.nome, subcategoria?.nome].filter(Boolean).join(' › ')}</p>
 								{!solicitacao && <p className='mt-1 text-sm text-amber-700 dark:text-amber-300'>Sem serviço específico — a equipe classifica pela descrição.</p>}
 							</Resumo>
-							<Resumo icone={<MapPin className='size-4' />} titulo='Local' onEditar={() => irPara('local')}>
-								<p className='font-medium'>{unidade?.sigla} · {rotuloAndar(andarNumero)} · {nomeSala}</p>
-								<p className='text-sm text-muted-foreground'>{unidade?.nome}</p>
+							<Resumo icone={<MapPin className='size-4' />} titulo='Local' onEditar={() => irPara('andar')}>
+								<p className='font-medium'>{rotuloAndar(andarNumero)} · {nomeSala}</p>
+								<p className='text-sm text-muted-foreground'>{unidade ? `${unidade.sigla} · ${unidade.nome}` : 'Unidade não escolhida'}</p>
 							</Resumo>
 							<Resumo icone={<MessageSquareText className='size-4' />} titulo='Detalhes' onEditar={() => irPara('detalhes')}>
 								{observacoes.trim() ? <p className='whitespace-pre-wrap text-sm'>{observacoes.trim()}</p> : <p className='text-sm text-muted-foreground'>Sem detalhes adicionais.</p>}
@@ -398,7 +436,6 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 					<Button variant='ghost' disabled={!voltar || enviando} onClick={() => voltar && irPara(voltar)}>
 						<ArrowLeft className='size-4' /> Voltar
 					</Button>
-					{etapa === 'local' && <Button onClick={() => validaLocal() && irPara('detalhes')}>Continuar</Button>}
 					{etapa === 'detalhes' && <Button onClick={() => validaDetalhes() && irPara('revisao')}>Revisar</Button>}
 					{etapa === 'revisao' && (
 						<Button size='lg' disabled={enviando} onClick={() => void abrirChamado()}>
@@ -437,6 +474,38 @@ function NaoEncontrei({ onClick, indice }: { onClick: () => void; indice: number
 			onClick={onClick}
 		/>
 	);
+}
+
+/** Botão grande de andar ou sala: número em destaque para não haver engano de andar. */
+function BotaoLocal({ titulo, destaque, detalhe, lembrete, selecionado, indice, onClick }: {
+	titulo: string; destaque?: string; detalhe?: string; lembrete: boolean; selecionado: boolean; indice: number; onClick: () => void;
+}) {
+	return (
+		<button
+			type='button'
+			onClick={onClick}
+			aria-pressed={selecionado}
+			style={{ animationDelay: `${Math.min(indice, 12) * 25}ms` }}
+			className={cn(
+				'relative flex min-h-24 flex-col items-center justify-center gap-0.5 rounded-xl border bg-card px-3 py-4 text-center shadow-xs transition',
+				'animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-300',
+				'hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring',
+				selecionado && 'border-primary bg-primary/5 ring-2 ring-primary/30',
+			)}>
+			{lembrete && (
+				<span className='absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border bg-background px-2 text-[11px] font-medium text-primary'>
+					seu último chamado
+				</span>
+			)}
+			{destaque && <span aria-hidden className='text-3xl font-bold leading-none tabular-nums'>{destaque}</span>}
+			<span className={cn('font-semibold leading-snug', destaque && 'text-sm font-medium text-muted-foreground')}>{titulo}</span>
+			{detalhe && <span className='text-xs text-muted-foreground'>{detalhe}</span>}
+		</button>
+	);
+}
+
+function NaoAchouLocal() {
+	return <p className='mt-4 text-xs text-muted-foreground'>Não achou o andar ou a sala? Avise a administração do sistema para cadastrar.</p>;
 }
 
 function Campo({ rotulo, id, erro, dica, className, children }: {

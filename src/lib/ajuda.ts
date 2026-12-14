@@ -125,15 +125,19 @@ export const AJUDA = {
 	novo: {
 		busca: {
 			titulo: 'Busca',
-			texto: 'Digite o que você precisa com suas palavras (ex.: "lâmpada queimada", "cadeira") e escolha o serviço na lista — você pula direto para a etapa do local.',
+			texto: 'Digite o que você precisa com suas palavras (ex.: "lâmpada queimada", "cadeira") e escolha o serviço na lista — você pula direto para a escolha do andar.',
 		},
 		naoEncontrei: {
 			titulo: 'Não encontrei',
 			texto: 'Se nenhuma opção descreve o que você precisa, siga assim mesmo: descreva o problema na etapa de detalhes e a equipe classifica o chamado.',
 		},
-		local: {
-			titulo: 'Local',
-			texto: 'Onde o atendimento deve acontecer. A unidade vem preenchida com a sua; troque se o chamado for para outra. Escolha o andar e depois a sala, na lista de salas cadastradas.',
+		andar: {
+			titulo: 'Andar',
+			texto: 'O andar onde o problema está, que pode não ser o seu. O técnico vai direto para lá, então confira com atenção. O selo "seu último chamado" só lembra onde foi o anterior.',
+		},
+		sala: {
+			titulo: 'Sala',
+			texto: 'Aparecem só as salas do andar escolhido. Se a sala não estiver na lista, confira se o andar está certo (botão "Trocar andar").',
 		},
 		anexos: {
 			titulo: 'Fotos e documentos',

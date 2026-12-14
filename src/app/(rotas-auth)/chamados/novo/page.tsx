@@ -14,9 +14,9 @@ export default async function NovoChamadoPage() {
 		listarArvore(false),
 		listarAtivas(),
 		prisma.unidade.findMany({ where: { status: true }, orderBy: { sigla: 'asc' }, select: { id: true, nome: true, sigla: true } }),
-		// Telefone do último chamado do usuário, para não precisar digitar de novo.
+		// Último chamado do usuário: telefone (para não digitar de novo) e sala (só como lembrete).
 		usuario
-			? prisma.ordem.findFirst({ where: { solicitante_id: usuario.id }, orderBy: { data_solicitacao: 'desc' }, select: { telefone: true } })
+			? prisma.ordem.findFirst({ where: { solicitante_id: usuario.id }, orderBy: { data_solicitacao: 'desc' }, select: { telefone: true, sala_id: true } })
 			: null,
 	]);
 
@@ -27,7 +27,7 @@ export default async function NovoChamadoPage() {
 				arvore={arvore}
 				salas={salas}
 				unidades={unidades}
-				padrao={{ unidade_id: usuario?.unidade_id ?? '', telefone: ultimo?.telefone ?? '' }}
+				padrao={{ unidade_id: usuario?.unidade_id ?? '', telefone: ultimo?.telefone ?? '', sala_id: ultimo?.sala_id ?? null }}
 			/>
 		</PageShell>
 	);
