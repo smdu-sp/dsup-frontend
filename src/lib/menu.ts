@@ -5,6 +5,7 @@
  */
 import {
 	Building2,
+	CalendarClock,
 	ChartNoAxesCombined,
 	DoorOpen,
 	FolderTree,
@@ -55,7 +56,9 @@ export const MENU_ADMIN: IMenu[] = [
 ];
 
 /** Seção "Desenvolvimento" — só para DEV. */
-export const MENU_DEV: IMenu[] = [];
+export const MENU_DEV: IMenu[] = [
+	{ icone: CalendarClock, titulo: 'Rotinas automáticas', url: '/rotinas', perfis: ['DEV'] },
+];
 
 /** Remove itens (e subitens) que o perfil não pode ver; grupos que ficarem vazios somem. */
 export function filtrarMenu(itens: IMenu[], perfil: Perfil): IMenu[] {

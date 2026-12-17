@@ -67,31 +67,32 @@ export async function encerrarSemAvaliacao(agora: Date = new Date()): Promise<st
     return encerrados;
 }
 
-const HORA_DO_ENCERRAMENTO_UTC = 6; // 03:00 em Brasília (UTC−3)
-
-function msAteAProxima(agora: Date): number {
-    const prox = new Date(agora);
-    prox.setUTCHours(HORA_DO_ENCERRAMENTO_UTC, 0, 0, 0);
-    if (prox <= agora) prox.setUTCDate(prox.getUTCDate() + 1);
-    return prox.getTime() - agora.getTime();
-}
-
-const CHAVE = Symbol.for('dsup.encerramentoAutomatico');
-
-/** Agenda o encerramento para todo dia às 03:00 (Brasília). Chamado pelo instrumentation.ts. */
-export function agendarEncerramentoAutomatico() {
-    const g = globalThis as unknown as Record<symbol, boolean>;
-    if (g[CHAVE]) return; // o dev server pode carregar o módulo de novo
-    g[CHAVE] = true;
-    const rodar = async () => {
-        try {
-            const ids = await encerrarSemAvaliacao();
-            if (ids.length) console.log(`[encerramento automático] ${ids.length} chamado(s) concluído(s) sem avaliação: ${ids.join(', ')}`);
-        } catch (erro) {
-            console.error('[encerramento automático] falhou', erro);
-        } finally {
-            setTimeout(rodar, msAteAProxima(new Date())).unref?.();
-        }
+/** Chamados que seriam encerrados agora (sem alterar nada). */
+export async function previaSemAvaliacao(agora: Date = new Date(), limite = 200) {
+    const where = whereSemAvaliacao(agora);
+    const [total, ordens] = await Promise.all([
+        prisma.ordem.count({ where }),
+        prisma.ordem.findMany({
+            where,
+            orderBy: { data_solicitacao: 'asc' },
+            take: limite,
+            select: {
+                id: true,
+                data_solicitacao: true,
+                solicitante: { select: { nome: true } },
+                unidade: { select: { sigla: true } },
+                servicos: { where: { status: 2 }, select: { data_fim: true }, orderBy: { data_fim: 'desc' }, take: 1 },
+            },
+        }),
+    ]);
+    return {
+        total,
+        itens: ordens.map((o) => ({
+            id: o.id,
+            aberto: o.data_solicitacao,
+            finalizado: o.servicos[0]?.data_fim ?? null,
+            solicitante: o.solicitante?.nome ?? null,
+            unidade: o.unidade?.sigla ?? null,
+        })),
     };
-    setTimeout(rodar, msAteAProxima(new Date())).unref?.();
 }
