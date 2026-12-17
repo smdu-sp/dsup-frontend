@@ -93,7 +93,7 @@ export const AJUDA = {
 		anexos: {
 			titulo: 'Anexos',
 			texto:
-				'Fotos e PDFs do chamado. As fotos são reduzidas e convertidas automaticamente (ficam leves sem perder o que importa) e os dados de localização do celular são removidos.',
+				'Fotos e PDFs do chamado. As fotos são reduzidas e convertidas automaticamente (ficam leves sem perder o que importa) e os dados de localização do celular são removidos. No celular, o botão "Tirar foto" abre direto a câmera.',
 		},
 		classificacao: {
 			titulo: 'Classificação',
@@ -145,7 +145,7 @@ export const AJUDA = {
 		},
 		anexos: {
 			titulo: 'Fotos e documentos',
-			texto: 'Uma foto do problema ajuda o técnico a já ir com o material certo. Opcional; até 5 arquivos de 10 MB.',
+			texto: 'Uma foto do problema ajuda o técnico a já ir com o material certo. No celular, use "Tirar foto" para abrir a câmera. Opcional; até 5 arquivos.',
 		},
 	},
 	chamados: {

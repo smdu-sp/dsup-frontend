@@ -79,7 +79,8 @@ export async function processarArquivo(original: Buffer): Promise<ArquivoProcess
       .avif({ quality: 50, effort: 4 })
       .toBuffer();
     return { conteudo, miniatura, mime: 'image/avif', extensao: 'avif', hash };
-  } catch {
+  } catch (erro) {
+    console.error('[anexos] falha ao converter imagem', formato, erro);
     // HEIC de iPhone cai aqui: o sharp distribuído não decodifica HEVC.
     throw new ErroDeNegocio('Não foi possível ler esta imagem. Tente enviar em JPG ou PNG.');
   }
