@@ -5,6 +5,8 @@ import * as SelectPrimitive from "@radix-ui/react-select"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { estaCortado } from "@/components/texto-cortado"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 function Select({
   ...props
@@ -27,20 +29,30 @@ function SelectValue({
 function SelectTrigger({
   className,
   children,
-  onPointerEnter,
+  ref,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger>) {
+  // Valor escolhido cortado (reticências)? Mostra o texto todo no mesmo
+  // tooltip dos outros seletores (ver components/texto-cortado.tsx).
+  const botao = React.useRef<HTMLButtonElement | null>(null)
+  const [dica, setDica] = React.useState<string | null>(null)
+  const juntaRef = (el: HTMLButtonElement | null) => {
+    botao.current = el
+    if (typeof ref === "function") ref(el)
+    else if (ref) ref.current = el
+  }
   return (
+    <Tooltip
+      delayDuration={300}
+      open={dica !== null}
+      onOpenChange={(abrir) => {
+        const valor = botao.current?.querySelector("[data-slot=select-value]") ?? null
+        setDica(abrir && estaCortado(valor) ? (valor?.textContent ?? "") : null)
+      }}>
+    <TooltipTrigger asChild>
     <SelectPrimitive.Trigger
+      ref={juntaRef}
       data-slot="select-trigger"
-      // Valor escolhido cortado (line-clamp)? Mostra o texto todo no hover.
-      onPointerEnter={(e) => {
-        const valor = e.currentTarget.querySelector("[data-slot=select-value]")
-        const cortado = !!valor && (valor.scrollWidth > valor.clientWidth + 1 || valor.scrollHeight > valor.clientHeight + 1)
-        if (cortado) e.currentTarget.title = valor.textContent ?? ""
-        else e.currentTarget.removeAttribute("title")
-        onPointerEnter?.(e)
-      }}
       className={cn(
         "border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive flex h-9 w-full items-center justify-between rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 *:data-[slot=select-value]:block *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-left [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 gap-2",
         className
@@ -52,6 +64,11 @@ function SelectTrigger({
         <ChevronDownIcon className="size-4 opacity-50" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
+    </TooltipTrigger>
+    <TooltipContent side="bottom" align="start" className="max-w-sm text-sm leading-snug">
+      {dica}
+    </TooltipContent>
+    </Tooltip>
   )
 }
 
