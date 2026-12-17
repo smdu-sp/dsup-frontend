@@ -1,5 +1,7 @@
 import { ListChecks } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { Ajuda } from '@/components/ajuda';
 import { AJUDA } from '@/lib/ajuda';
 import { prisma } from '@/shared/lib/prisma';
@@ -23,7 +25,7 @@ export default async function ReclassificacaoPage({ searchParams }: { searchPara
 
 	return (
 		<PageShell max='wide'>
-			<PageHeader icon={ListChecks} title='Reclassificação' badge={<Ajuda {...AJUDA.reclassificacao.pagina} />} />
+			<PageHeader icon={ListChecks} title='Reclassificação' badge={<Ajuda {...AJUDA.reclassificacao.pagina} />} actions={<ComoFunciona guia={GUIAS.reclassificacao} />} />
 			<FilaReclassificacao
 				arvore={arvore}
 				tipos={tipos}

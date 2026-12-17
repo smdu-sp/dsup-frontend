@@ -57,4 +57,55 @@ export const GUIAS = {
 			'Nome, e-mail e perfil (usuário, técnico ou administrador) são mantidos pela administração do sistema.',
 		],
 	},
+
+	// ---- Equipe técnica (técnicos e administradores)
+	inicio: {
+		titulo: 'Sua página inicial',
+		resumo: 'O resumo do atendimento agora: o que espera técnico, o que está em andamento e o que precisa de atenção. A página se atualiza sozinha.',
+		passos: [
+			'Os quatro números do topo mostram a situação agora. Clique num deles para ver a lista de chamados.',
+			'Em "Meus atendimentos" ficam os chamados em que você está trabalhando. Os pausados aparecem marcados.',
+			'Em "Aguardando técnico" fica a fila, com os urgentes e os mais antigos primeiro.',
+			'Em "Avaliações paradas" ficam os serviços terminados que o solicitante ainda não avaliou. Vale um lembrete.',
+			'Clique num chamado para abrir. Ali você assume, registra o serviço e finaliza.',
+		],
+		video: '/ajuda/inicio-equipe.webm',
+	},
+	listaEquipe: {
+		titulo: 'Chamados: visão da equipe',
+		resumo: 'A equipe vê os chamados de todas as unidades, com filtros a mais para organizar o trabalho.',
+		passos: [
+			'As abas separam os chamados pela situação. A busca acha pelo número ou por uma palavra da descrição.',
+			'No filtro "Técnico", escolha "Meus chamados", "Sem técnico" (a fila sem ninguém atuando) ou um técnico.',
+			'Em "Mais filtros" estão andar e sala, prioridade, unidade, solicitante e a situação: parados há mais de 30 dias, suspensos, aguardando avaliação há mais de 7 dias e sem classificação.',
+			'Nos chamados abertos, o botão "Assumir" (técnico) ou "Atribuir" (administração) já inicia o atendimento.',
+			'Os filtros ficam no endereço da página: salve nos favoritos ou mande o link para a equipe.',
+		],
+		video: '/ajuda/lista-equipe.webm',
+	},
+	atendimento: {
+		titulo: 'Como atender um chamado',
+		resumo: 'Do início ao fim do serviço, tudo é registrado no próprio chamado. O solicitante acompanha e avalia no final.',
+		passos: [
+			'Num chamado aberto, clique em "Assumir chamado" e confirme a prioridade. A administração usa "Atribuir técnico" para escolher quem atende.',
+			'Em "O que foi feito", descreva o diagnóstico e o serviço e clique em "Salvar descrição".',
+			'Em "Materiais usados", clique em "Adicionar" e informe o material, a quantidade e a medida.',
+			'Se faltar material ou depender de terceiros, clique em "Pausar" e explique o motivo. Para voltar ao serviço, use "Retomar".',
+			'Na Conversa, ligue "Nota interna" para escrever algo que só a equipe vê.',
+			'Terminou? Clique em "Finalizar serviço". O chamado vai para "Aguardando avaliação" do solicitante.',
+		],
+		video: '/ajuda/atendimento.webm',
+	},
+	reclassificacao: {
+		titulo: 'Como reclassificar chamados',
+		resumo: 'Os chamados antigos (só com o tipo) e os abertos com "Não encontrei" precisam de uma classificação do catálogo. O tipo antigo não muda.',
+		passos: [
+			'Clique num chamado da lista para ver a descrição e o que o técnico registrou.',
+			'Confira as sugestões e clique na certa. Se nenhuma servir, escolha no catálogo logo abaixo. O próximo chamado abre sozinho.',
+			'Atalhos: 1, 2 e 3 aplicam as sugestões, J e K andam pela lista e F marca como fora do catálogo.',
+			'Para vários parecidos, busque (ex.: "lâmpada"), marque todos e aplique a mesma classificação de uma vez.',
+			'Serviços que não existem no catálogo (ex.: telefonia) vão para "Fora do catálogo" e saem da fila.',
+		],
+		video: '/ajuda/reclassificacao.webm',
+	},
 } satisfies Record<string, Guia>;

@@ -73,7 +73,7 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 				badge={<Ajuda {...AJUDA.chamados.lista} />}
 				actions={
 					<>
-						<ComoFunciona guia={GUIAS.lista} />
+						<ComoFunciona guia={equipe ? GUIAS.listaEquipe : GUIAS.lista} />
 						<Button asChild>
 							<Link href='/chamados/novo'><Plus /> Novo chamado</Link>
 						</Button>

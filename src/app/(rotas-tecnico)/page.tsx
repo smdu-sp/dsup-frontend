@@ -5,6 +5,8 @@ import { ptBR } from 'date-fns/locale';
 import { ArrowRight, CircleCheck, Clock, Hourglass, House, Pause, Plus, Star, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { Selo } from '@/components/selo';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -102,6 +104,7 @@ export default async function InicioPage() {
 				actions={
 					<div className='flex flex-wrap items-center gap-3'>
 						<AtualizaSozinho />
+						<ComoFunciona guia={GUIAS.inicio} />
 						<Button asChild variant='outline'><Link href='/chamados'>Todos os chamados</Link></Button>
 						<Button asChild><Link href='/chamados/novo'><Plus /> Novo chamado</Link></Button>
 					</div>

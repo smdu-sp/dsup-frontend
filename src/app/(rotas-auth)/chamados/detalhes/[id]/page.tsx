@@ -35,7 +35,7 @@ export default async function ChamadoPage({ params }: { params: Promise<{ id: st
 			<PageHeader
 				icon={Wrench}
 				title={`Chamado ${ordem.id}`}
-				actions={<ComoFunciona guia={GUIAS.detalhe} />}
+				actions={<ComoFunciona guia={equipe ? GUIAS.atendimento : GUIAS.detalhe} />}
 				breadcrumb={
 					<Link href='/chamados' className='inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground'>
 						<ChevronLeft className='size-4' /> Chamados

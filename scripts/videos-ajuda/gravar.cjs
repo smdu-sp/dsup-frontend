@@ -1,5 +1,7 @@
 // Grava os vídeos de ajuda ("Como funciona") com dados FICTÍCIOS. Ver docs/VIDEOS-AJUDA.md.
-// uso: node scripts/videos-ajuda/gravar.cjs [pasta-saida=public/ajuda] [novo-chamado|lista-chamados|detalhe-chamado ...]
+// uso: node scripts/videos-ajuda/gravar.cjs [pasta-saida=public/ajuda] [nome-do-vídeo ...]
+//   solicitante: novo-chamado, lista-chamados, detalhe-chamado
+//   equipe:      inicio-equipe, atendimento, lista-equipe, reclassificacao
 // Pré-requisito: next dev na porta 3001 usando o banco dsup-demo (scripts/videos-ajuda/preparar-demo.sh).
 const { chromium } = require(require.resolve('@playwright/test', { paths: [process.cwd()] }));
 const fs = require('fs');
@@ -61,18 +63,18 @@ const overlay = () => {
   new MutationObserver(montar).observe(document.documentElement, { childList: true, subtree: false });
 };
 
-async function sessao(browser) {
+async function sessao(browser, login, aquecer) {
   const ctx = await browser.newContext({ viewport: { width: W, height: H } });
   const p = await ctx.newPage();
   await p.goto(base + '/login', { waitUntil: 'networkidle', timeout: 240000 });
   const aceitar = p.getByRole('button', { name: /aceitar todos/i });
   if (await aceitar.isVisible().catch(() => false)) await aceitar.click();
-  await p.getByLabel('Usuário de rede').fill('demo.usuario');
+  await p.getByLabel('Usuário de rede').fill(login);
   await p.getByLabel('Senha de rede').fill('x');
   await p.getByRole('button', { name: 'Entrar' }).click();
   await p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 120000 });
   // Aquece as páginas (compilação do next dev) para não gravar carregamento.
-  for (const u of ['/chamados', '/chamados/novo', '/chamados/detalhes/0004-26', '/eu']) await p.goto(base + u, { waitUntil: 'networkidle', timeout: 240000 });
+  for (const u of aquecer) await p.goto(base + u, { waitUntil: 'networkidle', timeout: 240000 });
   const estado = await ctx.storageState();
   await ctx.close();
   return estado;
@@ -126,6 +128,9 @@ async function gravar(browser, estado, nome, roteiro) {
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(nome, Math.round(fs.statSync(destino).size / 1024), 'KB');
 }
+
+const USUARIA = { login: 'demo.usuario', aquecer: ['/chamados', '/chamados/novo', '/chamados/detalhes/0004-26', '/eu'] };
+const TECNICO = { login: 'demo.tecnico', aquecer: ['/', '/chamados', '/chamados/detalhes/0015-26', '/reclassificacao'] };
 
 const ROTEIROS = {
   'novo-chamado': async ({ p, legenda, clicar, digitar, rolar }) => {
@@ -198,15 +203,110 @@ const ROTEIROS = {
     await rolar(p.getByRole('heading', { name: 'Histórico' }).first());
     await legenda('O Histórico mostra tudo o que aconteceu, com data e hora.', 3200);
   },
+
+  // ---- Equipe técnica (login demo.tecnico)
+  'inicio-equipe': async ({ p, legenda, clicar, mover, rolar }) => {
+    await p.goto(base + '/', { waitUntil: 'networkidle' });
+    await legenda('Sua página inicial mostra a situação do atendimento agora.', 3000);
+    await mover(p.getByRole('link', { name: /Aguardando técnico/ }).first());
+    await legenda('Clique num número para ver a lista desses chamados.', 2600);
+    await mover(p.getByRole('heading', { name: /^Meus atendimentos/ }));
+    await legenda('Em “Meus atendimentos” ficam os chamados em que você está trabalhando.', 3000);
+    await mover(p.getByRole('heading', { name: /^Aguardando técnico/ }));
+    await legenda('“Aguardando técnico” é a fila: urgentes e mais antigos primeiro.', 3000);
+    await rolar(p.getByRole('heading', { name: /Avaliações paradas/ }));
+    await legenda('Aqui ficam os serviços terminados que ainda esperam avaliação.', 3000);
+    await legenda('A página se atualiza sozinha. Clique num chamado para abrir.', 1400);
+    await clicar(p.getByRole('link', { name: /0015-26/ }).first(), 300);
+    await p.waitForURL(/detalhes/);
+    await p.waitForLoadState('networkidle');
+    await espera(1800);
+  },
+  'atendimento': async ({ p, legenda, clicar, digitar, rolar }) => {
+    await p.goto(base + '/chamados/detalhes/0015-26', { waitUntil: 'networkidle' });
+    await legenda('Num chamado aberto, comece assumindo o atendimento.', 1400);
+    await clicar(p.getByRole('button', { name: /Assumir chamado/ }), 900);
+    await legenda('Confira a prioridade e confirme.', 1200);
+    await clicar(p.getByRole('dialog').getByRole('button', { name: 'Assumir' }), 1800);
+    await legenda('Registre o diagnóstico e o que foi feito.', 600);
+    await digitar(p.locator('#at-descricao'), 'Troca de 4 lâmpadas tubulares e de um reator.');
+    await clicar(p.getByRole('button', { name: 'Salvar descrição' }), 1200);
+    await legenda('Anote os materiais usados.', 600);
+    await clicar(p.getByRole('button', { name: 'Adicionar' }).first(), 700);
+    await digitar(p.locator('#mat-nome'), 'Lâmpada LED tubular 18W');
+    await p.locator('#mat-qtd').fill('');
+    await digitar(p.locator('#mat-qtd'), '4');
+    await clicar(p.getByRole('dialog').getByRole('button', { name: 'Adicionar' }), 1400);
+    await legenda('Faltou material ou depende de terceiros? Pause e explique o motivo.', 1200);
+    await clicar(p.getByRole('button', { name: /Pausar/ }), 700);
+    await digitar(p.locator('#pausa-motivo'), 'Aguardando reator do almoxarifado.');
+    await clicar(p.getByRole('dialog').getByRole('button', { name: 'Pausar' }), 1600);
+    await legenda('Quando puder continuar, clique em “Retomar”.', 1200);
+    await clicar(p.getByRole('button', { name: /Retomar/ }), 1500);
+    await rolar(p.getByLabel('Mensagem'));
+    await legenda('Na Conversa, “Nota interna” fica visível só para a equipe.', 1000);
+    await clicar(p.getByRole('switch'), 500);
+    await digitar(p.getByLabel('Mensagem'), 'Reator retirado no almoxarifado (2º lote).');
+    await clicar(p.getByRole('button', { name: 'Enviar' }), 1500);
+    await rolar(p.getByRole('button', { name: /Finalizar serviço/ }));
+    await legenda('Terminou? Finalize: o solicitante recebe o pedido de avaliação.', 1400);
+    await clicar(p.getByRole('button', { name: /Finalizar serviço/ }), 2000);
+    await legenda('Pronto: o chamado agora aguarda a avaliação do solicitante.', 3000);
+  },
+  'lista-equipe': async ({ p, legenda, clicar }) => {
+    await p.goto(base + '/chamados', { waitUntil: 'networkidle' });
+    await legenda('A equipe vê os chamados de todas as unidades.', 2600);
+    await legenda('Filtre por técnico: seus chamados, um colega ou “Sem técnico”.', 800);
+    await clicar(p.locator('button[role=combobox]', { hasText: 'Todos os técnicos' }), 900);
+    await clicar(p.getByRole('option', { name: /Sem técnico/ }), 1400);
+    await legenda('“Sem técnico” é a fila: chamados esperando alguém assumir.', 2600);
+    await legenda('Em “Mais filtros”: prioridade, unidade e situação…', 800);
+    await clicar(p.getByRole('button', { name: /Mais filtros/ }), 800);
+    await clicar(p.getByRole('combobox', { name: 'Prioridade' }), 800);
+    await clicar(p.getByRole('option', { name: 'Alta ou urgente' }), 1400);
+    await legenda('…como parados há mais de 30 dias ou aguardando avaliação.', 800);
+    await clicar(p.getByRole('combobox', { name: 'Situação' }), 1600);
+    await p.keyboard.press('Escape');
+    await espera(500);
+    await legenda('Nos chamados abertos, “Assumir” já inicia o atendimento.', 800);
+    await clicar(p.getByRole('button', { name: /Assumir/ }).first(), 1200);
+    await legenda('Confira a prioridade e confirme (aqui vamos só cancelar).', 1600);
+    await clicar(p.getByRole('dialog').getByRole('button', { name: 'Cancelar' }), 900);
+    await legenda('Os filtros ficam no endereço: salve nos favoritos ou mande o link.', 3000);
+  },
+  'reclassificacao': async ({ p, legenda, clicar, digitar, mover }) => {
+    await p.goto(base + '/reclassificacao', { waitUntil: 'networkidle' });
+    await legenda('Aqui ficam os chamados que ainda precisam de uma classificação do catálogo.', 3200);
+    await legenda('Clique num chamado para ver a descrição e as sugestões.', 800);
+    await clicar(p.getByRole('button', { name: /Luz do banheiro masculino/ }), 1600);
+    await mover(p.getByText('Sugestões', { exact: false }).first());
+    await legenda('Confira a sugestão e clique nela. O próximo abre sozinho.', 1600);
+    const sugestao = p.locator('section[aria-labelledby=titulo-atual] button', { hasText: /Lâmpada queimada/ }).first();
+    if (await sugestao.count()) await clicar(sugestao, 1800);
+    else await espera(1800);
+    await legenda('Para vários parecidos, busque, marque todos e aplique de uma vez.', 800);
+    await digitar(p.getByLabel('Buscar chamados'), 'lâmpada');
+    await espera(1500);
+    await clicar(p.getByLabel('Selecionar todos desta página'), 1400);
+    await mover(p.getByText(/Sugestões mais comuns|Aplicar a todos/).first());
+    await legenda('Escolha a classificação: vale para todos os marcados.', 1200);
+    const lote = p.locator('section', { hasText: /selecionados?/ }).getByRole('button', { name: /Lâmpada queimada/ }).first();
+    if (await lote.count()) await clicar(lote, 2200);
+    else await espera(2000);
+    await legenda('Serviços que não existem no catálogo vão para “Fora do catálogo”.', 3200);
+  },
 };
+const USUARIO_DO_VIDEO = { 'inicio-equipe': TECNICO, atendimento: TECNICO, 'lista-equipe': TECNICO, reclassificacao: TECNICO };
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
-  const estado = await sessao(browser);
+  const estados = new Map();
   for (const [nome, roteiro] of Object.entries(ROTEIROS)) {
     if (quais.length && !quais.includes(nome)) continue;
-    await gravar(browser, estado, nome, roteiro);
+    const quem = USUARIO_DO_VIDEO[nome] ?? USUARIA;
+    if (!estados.has(quem.login)) estados.set(quem.login, await sessao(browser, quem.login, quem.aquecer));
+    await gravar(browser, estados.get(quem.login), nome, roteiro);
   }
   await browser.close();
   fs.rmSync(path.join(out, '_tmp'), { recursive: true, force: true });
