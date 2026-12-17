@@ -27,6 +27,33 @@ describe('painel: cálculo dos indicadores', () => {
 	const agora = d('2026-03-31T15:00:00Z');
 	const periodo = { inicio: d('2026-03-01T03:00:00Z'), fim: d('2026-04-01T03:00:00Z'), anterior: { inicio: d('2026-01-29T03:00:00Z'), fim: d('2026-03-01T03:00:00Z') } };
 
+	it('conta cada sala de um chamado com várias salas, e a reincidência por sala', () => {
+		const s83b = { id: 'sa', nome: '83B' };
+		const s84 = { id: 'sb', nome: '84' };
+		const r = calcularPainel([
+			o('M1', '2026-03-02T12:00:00Z', 1, { sala: '83B, 84', salas: [s83b, s84] }),
+			o('M2', '2026-03-05T12:00:00Z', 1, { sala: '84', salas: [s84] }),
+			o('M3', '2026-03-06T12:00:00Z', 1, { sala: '83B, 84', salas: [s83b, s84] }),
+			o('M4', '2026-03-07T12:00:00Z', 1, { sala: '801', solicitacao: { id: 's2', nome: 'Tomada' } }), // antigo: pelo texto
+		], periodo, agora);
+		expect(r.salas).toEqual([
+			{ rotulo: 'UT · 8º andar · 84', total: 3 },
+			{ rotulo: 'UT · 8º andar · 83B', total: 2 },
+			{ rotulo: 'UT · 8º andar · 801', total: 1 },
+		]);
+		// Na 84: M1, M2, M3. Na 83B: M1 e M3 — casos diferentes, não se fundem.
+		expect(r.reincidencias.map((x) => [x.local, x.chamados.map((c) => c.id).sort().join()])).toEqual(
+			expect.arrayContaining([['UT · 8º andar · 84', 'M1,M2,M3'], ['UT · 8º andar · 83B', 'M1,M3']]),
+		);
+		expect(r.reincidencias).toHaveLength(2);
+		// Os mesmos chamados em duas salas viram um caso só, com as salas juntas.
+		const dupla = calcularPainel([
+			o('N1', '2026-03-02T12:00:00Z', 1, { sala: '83B, 84', salas: [s83b, s84] }),
+			o('N2', '2026-03-05T12:00:00Z', 1, { sala: '83B, 84', salas: [s83b, s84] }),
+		], periodo, agora);
+		expect(dupla.reincidencias.map((x) => x.local)).toEqual(['UT · 8º andar · 83B, 84']);
+	});
+
 	const ordens: IOrdemPainel[] = [
 		// Resolvido em 2 dias; atendido 4h depois; aprovado.
 		o('A', '2026-03-02T12:00:00Z', 4, {

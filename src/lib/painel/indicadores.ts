@@ -34,7 +34,10 @@ export interface IOrdemPainel {
 	status: number;
 	unidade: { id: string; sigla: string; nome: string };
 	andar: number;
+	/** Texto do local ("83B, 84"). */
 	sala: string;
+	/** Salas cadastradas ligadas ao chamado; vazio nos antigos ainda sem sala. */
+	salas?: { id: string; nome: string }[];
 	tipo: string | null;
 	categoria: { id: string; nome: string } | null;
 	subcategoria: { id: string; nome: string } | null;
@@ -217,7 +220,17 @@ export function pedidoDe(o: IOrdemPainel): { chave: string; rotulo: string; nive
 	return { chave: `tipo:${o.tipo ?? '-'}`, rotulo: o.tipo ?? 'Sem classificação', nivel: 'tipo antigo' };
 }
 
-const rotuloLocal = (o: IOrdemPainel) => `${o.unidade.sigla} · ${o.andar}º andar · ${o.sala.trim() || 'sala não informada'}`;
+const rotuloLocal = (o: IOrdemPainel, sala = o.sala.trim()) => `${o.unidade.sigla} · ${o.andar}º andar · ${sala || 'sala não informada'}`;
+
+/**
+ * Cada sala do chamado, para contar por sala: um chamado em "83B, 84" conta
+ * na 83B e na 84. Chamado antigo sem sala cadastrada conta pelo texto.
+ */
+function salasDe(o: IOrdemPainel): { chave: string; nome: string }[] {
+	if (o.salas?.length) return o.salas.map((s) => ({ chave: `sala:${s.id}`, nome: s.nome }));
+	const texto = o.sala.trim();
+	return texto ? [{ chave: `texto:${o.andar}|${normalizaTexto(texto)}`, nome: texto }] : [];
+}
 
 const FAIXAS_IDADE: { faixa: string; ate: number }[] = [
 	{ faixa: '0–2', ate: 3 },
@@ -346,17 +359,22 @@ export function calcularPainel(ordens: IOrdemPainel[], periodo: IPeriodo, agora:
 		celulas[(l.getUTCDay() + 6) % 7][l.getUTCHours()]++;
 	}
 
-	// --- Reincidência: mesmo pedido no mesmo local em até 30 dias.
+	// --- Reincidência: mesmo pedido na mesma sala em até 30 dias.
 	// "Tipo antigo" fica de fora: é amplo demais ("Outros") para indicar retrabalho.
-	const porLocalPedido = new Map<string, IOrdemPainel[]>();
+	const porLocalPedido = new Map<string, { sala: string; grupo: IOrdemPainel[] }>();
 	for (const o of ordens) {
 		const p = pedidoDe(o);
-		if (p.nivel === 'tipo antigo' || !o.sala.trim()) continue;
-		const k = `${o.unidade.id}|${o.andar}|${normalizaTexto(o.sala)}|${p.chave}`;
-		porLocalPedido.set(k, [...(porLocalPedido.get(k) ?? []), o]);
+		if (p.nivel === 'tipo antigo') continue;
+		for (const s of salasDe(o)) {
+			const k = `${o.unidade.id}|${s.chave}|${p.chave}`;
+			const g = porLocalPedido.get(k) ?? { sala: s.nome, grupo: [] };
+			g.grupo.push(o);
+			porLocalPedido.set(k, g);
+		}
 	}
-	const reincidencias: IReincidencia[] = [];
-	for (const grupo of porLocalPedido.values()) {
+	// Os mesmos chamados repetidos em várias salas ("83B, 84" duas vezes) viram um caso só, com as salas juntas.
+	const porCaso = new Map<string, IReincidencia & { salas: string[]; base: IOrdemPainel }>();
+	for (const { sala, grupo } of porLocalPedido.values()) {
 		if (grupo.length < 2) continue;
 		grupo.sort((a, b) => a.aberto.getTime() - b.aberto.getTime());
 		const casos = new Set<IOrdemPainel>();
@@ -369,14 +387,14 @@ export function calcularPainel(ordens: IOrdemPainel[], periodo: IPeriodo, agora:
 		}
 		if (casos.size) {
 			const p = pedidoDe(grupo[0]);
-			reincidencias.push({
-				local: rotuloLocal(grupo[0]),
-				pedido: p.rotulo,
-				nivel: p.nivel,
-				chamados: [...casos].map((o) => ({ id: o.id, aberto: o.aberto.toISOString() })),
-			});
+			const chamados = [...casos].map((o) => ({ id: o.id, aberto: o.aberto.toISOString() }));
+			const k = `${p.chave}|${chamados.map((c) => c.id).join(',')}`;
+			const existente = porCaso.get(k);
+			if (existente) existente.salas.push(sala);
+			else porCaso.set(k, { local: '', pedido: p.rotulo, nivel: p.nivel, chamados, salas: [sala], base: grupo[0] });
 		}
 	}
+	const reincidencias: IReincidencia[] = [...porCaso.values()].map(({ salas, base, ...r }) => ({ ...r, local: rotuloLocal(base, salas.join(', ')) }));
 	reincidencias.sort((a, b) => b.chamados.length - a.chamados.length || b.chamados.at(-1)!.aberto.localeCompare(a.chamados.at(-1)!.aberto));
 
 	// --- Locais que mais demandam
@@ -386,11 +404,12 @@ export function calcularPainel(ordens: IOrdemPainel[], periodo: IPeriodo, agora:
 		const u = contUnidade.get(o.unidade.id) ?? { id: o.unidade.id, rotulo: o.unidade.sigla, nome: o.unidade.nome, total: 0 };
 		u.total++;
 		contUnidade.set(o.unidade.id, u);
-		if (!o.sala.trim()) continue;
-		const k = `${o.unidade.id}|${o.andar}|${normalizaTexto(o.sala)}`;
-		const s = contSala.get(k) ?? { rotulo: rotuloLocal(o), total: 0 };
-		s.total++;
-		contSala.set(k, s);
+		for (const sala of salasDe(o)) {
+			const k = `${o.unidade.id}|${sala.chave}`;
+			const s = contSala.get(k) ?? { rotulo: rotuloLocal(o, sala.nome), total: 0 };
+			s.total++;
+			contSala.set(k, s);
+		}
 	}
 	const ranking = <T extends { total: number; rotulo: string }>(m: Map<string, T>) =>
 		[...m.values()].sort((a, b) => b.total - a.total || a.rotulo.localeCompare(b.rotulo)).slice(0, 10);

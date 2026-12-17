@@ -246,11 +246,11 @@ export const AJUDA = {
 		},
 		reincidencia: {
 			titulo: 'Reincidência',
-			texto: 'O mesmo pedido aberto de novo no mesmo local em até 30 dias. Pode indicar um conserto que não resolveu. Chamados só com o tipo antigo ficam de fora, porque o tipo é amplo demais. Quando a comparação é pela categoria (chamados ainda sem serviço definido), o aviso aparece ao lado e o caso pode ser só coincidência.',
+			texto: 'O mesmo pedido aberto de novo na mesma sala em até 30 dias (um chamado em várias salas vale para cada uma). Pode indicar um conserto que não resolveu. Chamados só com o tipo antigo ficam de fora, porque o tipo é amplo demais. Quando a comparação é pela categoria (chamados ainda sem serviço definido), o aviso aparece ao lado e o caso pode ser só coincidência.',
 		},
 		locais: {
 			titulo: 'Locais que mais demandam',
-			texto: 'Unidades e salas com mais chamados abertos no período.',
+			texto: 'Unidades e salas com mais chamados abertos no período. Um chamado em mais de uma sala conta em cada uma delas.',
 		},
 		tecnicos: {
 			titulo: 'Carga por técnico',
