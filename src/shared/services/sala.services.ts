@@ -5,6 +5,7 @@ import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
 import { requerPermissao } from '@/shared/lib/permissao';
 import { auditar } from '@/shared/lib/historico';
 import { ErroDeNegocio, falha, sucesso, type Resultado } from '@/shared/lib/resultado';
+import { andarPeloNumero, chaveSala, padronizaNomeSala } from '@/lib/sala-padrao';
 
 export interface ISala {
 	id: string;
@@ -38,20 +39,16 @@ function validaAndar(andar: number): number {
 	return andar;
 }
 
+/** Nome no padrão (maiúsculas, "201A"); ver lib/sala-padrao.ts. */
 function validaNome(nome: string): string {
-	const limpo = (nome ?? '').trim().replace(/\s+/g, ' ');
+	const limpo = padronizaNomeSala(nome);
 	if (!limpo) throw new ErroDeNegocio('Informe o nome da sala.');
 	if (limpo.length > 191) throw new ErroDeNegocio('Nome da sala muito longo.');
 	return limpo;
 }
 
-/**
- * Chave para comparar nomes de sala: ignora maiúsculas, acentos, espaços e
- * pontuação, para "191-A", "191 a" e "191A" (ou "Reunião"/"reuniao") serem a
- * mesma sala.
- */
-const chave = (andar: number, nome: string) =>
-	`${andar}|${nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+/** Chave para comparar salas (ver chaveSala em lib/sala-padrao.ts). */
+const chave = chaveSala;
 
 /** O andar precisa estar cadastrado (e ativo) para receber salas. */
 async function exigeAndarAtivo(numero: number) {
@@ -178,8 +175,20 @@ export async function atualizar(id: string, dados: { andar: number; nome: string
 		if (!antes) throw new ErroDeNegocio('Sala não encontrada.');
 		if (dados.andar !== antes.andar) await exigeAndarAtivo(dados.andar);
 		const valores = { andar: dados.andar, nome: validaNome(dados.nome) };
-		await prisma.sala.update({ where: { id }, data: valores });
-		await auditar({ entidade: 'sala', entidade_id: id, acao: 'editar', valor_anterior: { andar: antes.andar, nome: antes.nome }, valor_novo: valores, usuario_id: usuario.id });
+		const outra = (await prisma.sala.findMany({ where: { andar: valores.andar, id: { not: id } }, select: { nome: true } })).some(
+			(s) => chave(valores.andar, s.nome) === chave(valores.andar, valores.nome),
+		);
+		if (outra) throw new ErroDeNegocio('Já existe uma sala com esse nome neste andar. Para juntar as duas, use "Unir com…".');
+		await prisma.$transaction(async (tx) => {
+			await tx.sala.update({ where: { id }, data: valores });
+			// O texto do local nos chamados acompanha a sala (painel e relatórios usam o texto).
+			// Compara no código: o MySQL ignora maiúsculas ("copa" = "COPA").
+			const mudam = (await tx.ordem.findMany({ where: { sala_id: id }, select: { id: true, andar: true, sala: true } })).filter(
+				(o) => o.andar !== valores.andar || o.sala !== valores.nome,
+			);
+			if (mudam.length) await tx.ordem.updateMany({ where: { id: { in: mudam.map((o) => o.id) } }, data: { andar: valores.andar, sala: valores.nome } });
+			await auditar({ entidade: 'sala', entidade_id: id, acao: 'editar', valor_anterior: { andar: antes.andar, nome: antes.nome, chamados: mudam }, valor_novo: valores, usuario_id: usuario.id }, tx);
+		});
 		return sucesso(undefined);
 	} catch (erro) {
 		return falha(erro, 'Já existe uma sala com esse nome neste andar.');
@@ -224,7 +233,8 @@ export async function sugestoesLegado(): Promise<ISugestaoSala[]> {
 		return [...agrupadas.values()]
 			.map((g) => ({
 				andar: g.andar,
-				nome: [...g.variacoes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
+				// Já no padrão: é assim que a sala vai ser cadastrada.
+				nome: padronizaNomeSala([...g.variacoes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]),
 				totalChamados: g.total,
 			}))
 			.sort((a, b) => b.totalChamados - a.totalChamados || a.andar - b.andar);
@@ -263,5 +273,132 @@ export async function cadastrarSugestao(andar: number, nome: string): Promise<Re
 		return sucesso({ chamadosVinculados: resultado.vinculados });
 	} catch (erro) {
 		return falha(erro, 'Essa sala já está cadastrada.');
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Padronização e unificação
+// ---------------------------------------------------------------------------
+
+export type MotivoPadronizacao = 'nome' | 'andar' | 'repetida' | 'texto';
+
+export interface ISalaProposta {
+	id: string;
+	andar: number;
+	nome: string;
+	status: boolean;
+	totalChamados: number;
+}
+
+export interface IPropostaPadronizacao {
+	/** Salas que viram uma só (uma, se for só renomear/mover). */
+	salas: ISalaProposta[];
+	andar: number;
+	nome: string;
+	motivos: MotivoPadronizacao[];
+	/** Chamados cujo texto de andar/sala vai mudar. */
+	chamadosAtualizados: number;
+}
+
+/**
+ * Propostas de padronização (ADM): nome fora do padrão, andar diferente do
+ * que o número indica (se esse andar estiver cadastrado e ativo), salas
+ * repetidas no mesmo andar e chamados com o local escrito diferente da sala.
+ */
+export async function propostaPadronizacao(): Promise<IPropostaPadronizacao[]> {
+	try {
+		await exigeAdmin();
+		const [salas, andares, ordens] = await Promise.all([
+			prisma.sala.findMany({ orderBy: [{ andar: 'asc' }, { nome: 'asc' }], include: { _count: { select: { ordens: true } } } }),
+			prisma.andar.findMany({ where: { status: true }, select: { numero: true } }),
+			prisma.ordem.findMany({ where: { sala_id: { not: null } }, select: { sala_id: true, andar: true, sala: true } }),
+		]);
+		const andaresAtivos = new Set(andares.map((a) => a.numero));
+		const grupos = new Map<string, { andar: number; salas: ISalaProposta[]; motivos: Set<MotivoPadronizacao> }>();
+		for (const s of salas) {
+			const nome = padronizaNomeSala(s.nome);
+			const provavel = andarPeloNumero(nome);
+			const andar = provavel !== null && provavel !== s.andar && andaresAtivos.has(provavel) ? provavel : s.andar;
+			const k = chave(andar, nome);
+			const grupo = grupos.get(k) ?? { andar, salas: [], motivos: new Set<MotivoPadronizacao>() };
+			grupo.salas.push({ id: s.id, andar: s.andar, nome: s.nome, status: s.status, totalChamados: s._count.ordens });
+			if (s.nome !== nome) grupo.motivos.add('nome');
+			if (s.andar !== andar) grupo.motivos.add('andar');
+			grupos.set(k, grupo);
+		}
+		const propostas: IPropostaPadronizacao[] = [];
+		for (const g of grupos.values()) {
+			// Nome final: o padronizado da sala com mais chamados.
+			const principal = [...g.salas].sort((a, b) => b.totalChamados - a.totalChamados || a.nome.localeCompare(b.nome))[0];
+			const nome = padronizaNomeSala(principal.nome);
+			if (g.salas.length > 1) g.motivos.add('repetida');
+			const ids = new Set(g.salas.map((s) => s.id));
+			const chamadosAtualizados = ordens.filter((o) => ids.has(o.sala_id!) && (o.andar !== g.andar || o.sala !== nome)).length;
+			if (chamadosAtualizados > 0 && g.motivos.size === 0) g.motivos.add('texto');
+			if (g.motivos.size === 0) continue;
+			propostas.push({ salas: g.salas, andar: g.andar, nome, motivos: [...g.motivos], chamadosAtualizados });
+		}
+		return propostas.sort((a, b) => a.andar - b.andar || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Une salas numa só, no andar e com o nome informados (o nome é padronizado).
+ * Se já existir outra sala com esse nome nesse andar, ela entra na união. Fica
+ * a sala com mais chamados; os chamados das outras passam para ela e as outras
+ * são apagadas. O texto de andar/sala dos chamados também é atualizado (o
+ * painel e os relatórios agrupam por ele); os valores antigos ficam na
+ * auditoria. Serve também para só renomear ou mudar de andar (uma sala).
+ */
+export async function unificar(dados: { salaIds: string[]; andar: number; nome: string }): Promise<Resultado<{ salasUnidas: number; chamadosAtualizados: number }>> {
+	try {
+		const usuario = await exigeAdmin();
+		const ids = [...new Set(dados.salaIds ?? [])];
+		if (ids.length === 0) throw new ErroDeNegocio('Escolha ao menos uma sala.');
+		await exigeAndarAtivo(dados.andar);
+		const nome = validaNome(dados.nome);
+		const alvo = chave(dados.andar, nome);
+
+		const resultado = await prisma.$transaction(async (tx) => {
+			const doGrupo = await tx.sala.findMany({ where: { id: { in: ids } }, include: { _count: { select: { ordens: true } } } });
+			if (doGrupo.length !== ids.length) throw new ErroDeNegocio('Alguma sala escolhida não existe mais. Atualize a página.');
+			// Outra sala que já tem esse nome no andar de destino entra na união.
+			const noDestino = await tx.sala.findMany({ where: { andar: dados.andar, id: { notIn: ids } }, include: { _count: { select: { ordens: true } } } });
+			const todas = [...doGrupo, ...noDestino.filter((s) => chave(s.andar, s.nome) === alvo)];
+			const fica = [...todas].sort((a, b) => b._count.ordens - a._count.ordens || Number(b.status) - Number(a.status) || a.criadoEm.getTime() - b.criadoEm.getTime())[0];
+			const saem = todas.filter((s) => s.id !== fica.id);
+
+			const ordens = await tx.ordem.findMany({ where: { sala_id: { in: todas.map((s) => s.id) } }, select: { id: true, andar: true, sala: true } });
+			const mudam = ordens.filter((o) => o.andar !== dados.andar || o.sala !== nome);
+
+			if (saem.length) {
+				await tx.ordem.updateMany({ where: { sala_id: { in: saem.map((s) => s.id) } }, data: { sala_id: fica.id } });
+				await tx.sala.deleteMany({ where: { id: { in: saem.map((s) => s.id) } } });
+			}
+			// Renomeia depois de apagar as outras, para não esbarrar no nome único por andar.
+			await tx.sala.update({ where: { id: fica.id }, data: { andar: dados.andar, nome, status: todas.some((s) => s.status) } });
+			if (mudam.length) await tx.ordem.updateMany({ where: { id: { in: mudam.map((o) => o.id) } }, data: { andar: dados.andar, sala: nome } });
+
+			await auditar(
+				{
+					entidade: 'sala',
+					entidade_id: fica.id,
+					acao: saem.length ? 'unificar' : 'padronizar',
+					valor_anterior: {
+						salas: todas.map((s) => ({ id: s.id, andar: s.andar, nome: s.nome, status: s.status, chamados: s._count.ordens })),
+						chamados: mudam.map((o) => ({ id: o.id, andar: o.andar, sala: o.sala })),
+					},
+					valor_novo: { andar: dados.andar, nome },
+					usuario_id: usuario.id,
+				},
+				tx,
+			);
+			return { salasUnidas: saem.length, chamadosAtualizados: mudam.length };
+		});
+		return sucesso(resultado);
+	} catch (erro) {
+		return falha(erro, 'Já existe uma sala com esse nome neste andar.');
 	}
 }

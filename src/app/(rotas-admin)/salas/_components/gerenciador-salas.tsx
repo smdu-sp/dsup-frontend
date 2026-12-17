@@ -1,9 +1,10 @@
 'use client';
 
 import { useMemo, useState, useTransition, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { EllipsisVertical, Eye, EyeOff, History, Layers, Pencil, Plus, Search } from 'lucide-react';
+import { Combine, EllipsisVertical, Eye, EyeOff, History, Layers, Pencil, Plus, Search, WandSparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -13,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { SectionCard } from '@/components/page-shell';
+import { Combobox } from '@/components/combobox';
 import { Ajuda } from '@/components/ajuda';
 import { AJUDA } from '@/lib/ajuda';
 import { rotuloAndar } from '@/lib/andar';
@@ -24,12 +26,13 @@ import type { Resultado } from '@/shared/lib/resultado';
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const SUGESTOES_INICIAIS = 15;
 
-export function GerenciadorSalas({ andares, salas, sugestoes }: { andares: IAndar[]; salas: ISala[]; sugestoes: ISugestaoSala[] }) {
+export function GerenciadorSalas({ andares, salas, sugestoes, totalPropostas }: { andares: IAndar[]; salas: ISala[]; sugestoes: ISugestaoSala[]; totalPropostas: number }) {
 	const router = useRouter();
 	const [pendente, iniciar] = useTransition();
 	const [busca, setBusca] = useState('');
 	const [mostrarInativas, setMostrarInativas] = useState(false);
 	const [editando, setEditando] = useState<ISala | null>(null);
+	const [unindo, setUnindo] = useState<ISala | null>(null);
 	const [verTodas, setVerTodas] = useState(false);
 
 	const porAndar = useMemo(() => {
@@ -85,7 +88,12 @@ export function GerenciadorSalas({ andares, salas, sugestoes }: { andares: IAnda
 				<SectionCard
 					title='Salas cadastradas'
 					actions={
-						<div className='flex items-center gap-2'>
+						<div className='flex flex-wrap items-center gap-2'>
+							<Button asChild size='sm' variant={totalPropostas ? 'default' : 'outline'}>
+								<Link href='/salas/padronizar'>
+									<WandSparkles /> Padronizar salas{totalPropostas ? ` (${totalPropostas})` : ''}
+								</Link>
+							</Button>
 							<Switch id='salas-inativas' checked={mostrarInativas} onCheckedChange={setMostrarInativas} />
 							<Label htmlFor='salas-inativas' className='font-normal'>
 								Mostrar inativas
@@ -148,6 +156,9 @@ export function GerenciadorSalas({ andares, salas, sugestoes }: { andares: IAnda
 													<DropdownMenuContent align='end'>
 														<DropdownMenuItem onClick={() => setEditando(s)}>
 															<Pencil /> Editar
+														</DropdownMenuItem>
+														<DropdownMenuItem onClick={() => setUnindo(s)}>
+															<Combine /> Unir com…
 														</DropdownMenuItem>
 														<DropdownMenuItem
 															onClick={() =>
@@ -231,6 +242,7 @@ export function GerenciadorSalas({ andares, salas, sugestoes }: { andares: IAnda
 			</div>
 
 			<EditarSala sala={editando} andares={andaresAtivos} onFechar={() => setEditando(null)} />
+			<UnirSala sala={unindo} salas={salas} andares={andaresAtivos} onFechar={() => setUnindo(null)} />
 		</div>
 	);
 }
@@ -466,6 +478,70 @@ function FormEditarSala({ sala, andares, onFechar }: { sala: ISala; andares: IAn
 				</Button>
 				<Button type='submit' disabled={salvando}>
 					{salvando ? 'Salvando...' : 'Salvar'}
+				</Button>
+			</DialogFooter>
+		</form>
+	);
+}
+
+/** "Unir com…": junta esta sala a outra (de qualquer andar); fica o nome e o andar da escolhida. */
+function UnirSala({ sala, salas, andares, onFechar }: { sala: ISala | null; salas: ISala[]; andares: IAndar[]; onFechar: () => void }) {
+	return (
+		<Dialog open={!!sala} onOpenChange={(a) => !a && onFechar()}>
+			<DialogContent className='sm:max-w-md'>{sala && <FormUnirSala key={sala.id} sala={sala} salas={salas} andares={andares} onFechar={onFechar} />}</DialogContent>
+		</Dialog>
+	);
+}
+
+function FormUnirSala({ sala, salas, andares, onFechar }: { sala: ISala; salas: ISala[]; andares: IAndar[]; onFechar: () => void }) {
+	const router = useRouter();
+	const [pendente, iniciar] = useTransition();
+	const [alvoId, setAlvoId] = useState('');
+	const ativos = new Set(andares.map((a) => a.numero));
+	const opcoes = salas
+		.filter((s) => s.id !== sala.id && ativos.has(s.andar))
+		.map((s) => ({ valor: s.id, rotulo: s.nome, detalhe: `${rotuloAndar(s.andar)} · ${plural(s.totalChamados, 'chamado', 'chamados')}` }));
+	const alvo = salas.find((s) => s.id === alvoId);
+
+	function unir(e: FormEvent) {
+		e.preventDefault();
+		if (!alvo) return;
+		iniciar(async () => {
+			const r = await salasServices.unificar({ salaIds: [sala.id, alvo.id], andar: alvo.andar, nome: alvo.nome });
+			if (!r.ok) return void toast.error(r.error);
+			toast.success(`Salas unidas · ${plural(r.data.chamadosAtualizados, 'chamado atualizado', 'chamados atualizados')}`);
+			onFechar();
+			router.refresh();
+		});
+	}
+
+	return (
+		<form onSubmit={unir} className='flex flex-col gap-4'>
+			<DialogHeader>
+				<DialogTitle>Unir {sala.nome} ({rotuloAndar(sala.andar)})</DialogTitle>
+				<DialogDescription>
+					Escolha a sala que fica.{' '}
+					{sala.totalChamados === 0
+						? `${sala.nome} não tem chamados e`
+						: sala.totalChamados === 1
+							? `O chamado de ${sala.nome} passa para ela, com o andar e a sala atualizados, e ${sala.nome}`
+							: `Os ${sala.totalChamados} chamados de ${sala.nome} passam para ela, com o andar e a sala atualizados, e ${sala.nome}`}{' '}
+					é apagada.
+				</DialogDescription>
+			</DialogHeader>
+			<div className='grid gap-2'>
+				<Label htmlFor='unir-alvo'>Unir com</Label>
+				<Combobox id='unir-alvo' opcoes={opcoes} valor={alvoId} onChange={setAlvoId} placeholder='Escolha a sala' busca='Buscar sala…' vazio='Nenhuma sala encontrada.' />
+			</div>
+			{alvo && (
+				<p className='rounded-md bg-muted px-3 py-2 text-sm'>
+					Fica: <strong>{alvo.nome}</strong> · {rotuloAndar(alvo.andar)}, com {plural(alvo.totalChamados + sala.totalChamados, 'chamado', 'chamados')}.
+				</p>
+			)}
+			<DialogFooter>
+				<Button type='button' variant='ghost' onClick={onFechar}>Cancelar</Button>
+				<Button type='submit' disabled={!alvo || pendente}>
+					<Combine /> Unir
 				</Button>
 			</DialogFooter>
 		</form>

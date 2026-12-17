@@ -60,7 +60,11 @@ export const AJUDA = {
 		},
 		lote: {
 			titulo: 'Cadastrar várias de uma vez',
-			texto: 'Escolha um andar cadastrado e digite os nomes das salas separados por vírgula ou um por linha (ex.: "801, 802, Copa, Sala de reunião"). As que já existirem são ignoradas.',
+			texto: 'Escolha um andar cadastrado e digite os nomes das salas separados por vírgula ou um por linha (ex.: "801, 802, Copa, Sala de reunião"). As que já existirem são ignoradas. Os nomes entram no padrão: em maiúsculas e com número e letra juntos ("801-a" vira "801A").',
+		},
+		padronizar: {
+			titulo: 'Padronizar salas',
+			texto: 'Propostas para deixar as salas no padrão: nome em maiúsculas com número e letra juntos ("201-A" → "201A"), sala no andar que o número indica ("171A" → 17º andar, se ele estiver cadastrado) e salas repetidas unidas numa só. Confira, ajuste o andar ou o nome se precisar e aplique. Os chamados acompanham a sala, e o que havia antes fica na auditoria.',
 		},
 		sugestoes: {
 			titulo: 'Sugestões dos chamados antigos',
