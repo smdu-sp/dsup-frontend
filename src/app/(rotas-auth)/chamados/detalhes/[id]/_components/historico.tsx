@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { ArrowRightLeft, CheckCheck, CirclePlus, Pause, Play, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react';
+import { ArrowRightLeft, CheckCheck, CirclePlus, Hourglass, Pause, Play, ThumbsDown, ThumbsUp, Wrench } from 'lucide-react';
 import { Ajuda } from '@/components/ajuda';
 import { Card } from '@/components/ui/card';
 import { AJUDA } from '@/lib/ajuda';
-import { CLASSE_TOM, dataHora, type Tom } from '@/lib/chamado';
+import { CLASSE_TOM, dataHora, encerradoSemAvaliacao, MESES_SEM_AVALIACAO, type Tom } from '@/lib/chamado';
 import { cn } from '@/lib/utils';
 import type { IOrdem } from '@/shared/services/ordem.services';
 
@@ -24,7 +24,9 @@ function eventos(ordem: IOrdem, mostrarTrocas: boolean): Evento[] {
 			quando: new Date(ordem.data_solicitacao),
 			icone: <CirclePlus />,
 			tom: 'neutro',
-			titulo: <>Chamado aberto por <strong>{ordem.solicitante?.nome ?? 'solicitante'}</strong></>,
+			titulo: ordem.abertoPor
+				? <>Chamado aberto por <strong>{ordem.abertoPor.nome}</strong> em nome de <strong>{ordem.solicitante?.nome ?? 'solicitante'}</strong></>
+				: <>Chamado aberto por <strong>{ordem.solicitante?.nome ?? 'solicitante'}</strong></>,
 		},
 	];
 	const servicos = [...ordem.servicos].reverse();
@@ -67,7 +69,16 @@ function eventos(ordem: IOrdem, mostrarTrocas: boolean): Evento[] {
 					</>
 				),
 			});
-		if (s.avaliado_em && (s.status === 3 || s.status === 4))
+		if (s.avaliado_em && encerradoSemAvaliacao(s))
+			lista.push({
+				chave: `${s.id}-aval`,
+				quando: new Date(s.avaliado_em),
+				icone: <Hourglass />,
+				tom: 'neutro',
+				titulo: `Encerrado pelo sistema: ${MESES_SEM_AVALIACAO} meses sem avaliação`,
+				detalhe: s.observacao,
+			});
+		else if (s.avaliado_em && (s.status === 3 || s.status === 4))
 			lista.push({
 				chave: `${s.id}-aval`,
 				quando: new Date(s.avaliado_em),

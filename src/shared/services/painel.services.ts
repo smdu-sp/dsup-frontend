@@ -6,6 +6,7 @@ import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
 import { requerPermissao } from '@/shared/lib/permissao';
 import { PENDENTE } from '@/shared/lib/classificacao';
 import { falha, sucesso, type Resultado } from '@/shared/lib/resultado';
+import { encerradoSemAvaliacao } from '@/lib/chamado';
 import { calcularPainel, resolvePeriodo, type IOrdemPainel, type IPainel, type PresetPeriodo } from '@/lib/painel/indicadores';
 
 // Painel de indicadores do atendimento (só ADM). Carrega os chamados do
@@ -65,6 +66,7 @@ export async function carregarPainel(filtros: FiltroPainel = {}): Promise<Result
 							data_fim: true,
 							status: true,
 							avaliado_em: true,
+							observacao: true,
 							tecnico: { select: { id: true, nome: true } },
 							suspensoes: { select: { inicio: true, termino: true } },
 							materiais: { select: { nome: true, quantidade: true, medida: true } },
@@ -96,6 +98,7 @@ export async function carregarPainel(filtros: FiltroPainel = {}): Promise<Result
 				fim: s.data_fim,
 				status: s.status,
 				avaliado_em: s.avaliado_em,
+				semAvaliacao: encerradoSemAvaliacao(s),
 				suspensoes: s.suspensoes,
 				materiais: s.materiais,
 			})),

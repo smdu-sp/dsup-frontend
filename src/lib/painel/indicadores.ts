@@ -24,6 +24,8 @@ export interface IServicoPainel {
 	fim: Date | null;
 	status: number;
 	avaliado_em: Date | null;
+	/** Concluído pelo sistema por falta de avaliação: não conta como aprovação. */
+	semAvaliacao?: boolean;
 	suspensoes: { inicio: Date; termino: Date | null }[];
 	materiais: { nome: string; quantidade: number; medida: string }[];
 }
@@ -273,7 +275,7 @@ export function calcularPainel(ordens: IOrdemPainel[], periodo: IPeriodo, agora:
 			primeiro: duracao(atend.filter((a) => a.ini).map((a) => horas(a.o.aberto, a.ini!))),
 			semAtendimento: atend.filter((a) => !a.ini).length,
 			resolucao: duracao(resolvidos.map((o) => horas(o.aberto, resolvido.get(o.id)!))),
-			aprovados: avaliados.filter((s) => s.status === 3).length,
+			aprovados: avaliados.filter((s) => s.status === 3 && !s.semAvaliacao).length,
 			rejeitados: avaliados.filter((s) => s.status === 4).length,
 		};
 	};
@@ -456,7 +458,7 @@ export function calcularPainel(ordens: IOrdemPainel[], periodo: IPeriodo, agora:
 			}
 		}
 		if (dentro(s.avaliado_em, periodo)) {
-			if (s.status === 3) tec(s).aprovados++;
+			if (s.status === 3 && !s.semAvaliacao) tec(s).aprovados++;
 			if (s.status === 4) tec(s).rejeitados++;
 		}
 	}

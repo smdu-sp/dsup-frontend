@@ -60,6 +60,24 @@ describe('usuario.services (integração, porta do Nest para Prisma direto)', ()
     });
   });
 
+  describe('buscarSolicitantes', () => {
+    it('acha usuários ativos por nome ou login, com a unidade e o telefone do último chamado', async () => {
+      await prisma.ordem.create({ data: { id: '0001-26', unidade_id: seed.unidade.id, andar: 8, sala: '801', solicitante_id: seed.usr.id, telefone: '3113-0001', observacoes: 'x', data_solicitacao: new Date('2026-01-01') } });
+      await prisma.ordem.create({ data: { id: '0002-26', unidade_id: seed.unidade.id, andar: 8, sala: '801', solicitante_id: seed.usr.id, telefone: '3113-0002', observacoes: 'x', data_solicitacao: new Date('2026-02-01') } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const porLogin = dados(await usuarioServices.buscarSolicitantes('cusr'));
+      expect(porLogin).toEqual([expect.objectContaining({ id: seed.usr.id, unidade_id: seed.unidade.id, unidade_sigla: 'UT', telefone: '3113-0002' })]);
+      const porNome = dados(await usuarioServices.buscarSolicitantes('usuario ctec'));
+      expect(porNome.map((u) => u.login).sort()).toEqual(['ctec', 'ctec2']); // ctecinativo fica de fora
+      expect(dados(await usuarioServices.buscarSolicitantes('c'))).toEqual([]);
+    });
+
+    it('usuário comum não busca', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      expect(erro(await usuarioServices.buscarSolicitantes('cadm'))).toMatch(/permissão/);
+    });
+  });
+
   describe('buscarTudo', () => {
     it('ADM lista todos os usuários ativos por padrão', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);

@@ -47,6 +47,37 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       expect(historico[0]).toMatchObject({ status_anterior: null, status_novo: 1, usuario_id: seed.usr.id });
     });
 
+    it('técnico abre em nome de outra pessoa: ela é a solicitante e o histórico guarda quem abriu', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const resposta = await ordemServices.criar({ unidade_id: seed.unidade.id, ...dtoBase(), solicitante_id: seed.usr.id });
+      expect('error' in resposta).toBe(false);
+      const ordem = resposta as ordemServices.IOrdem;
+      expect(ordem.solicitante_id).toBe(seed.usr.id);
+      expect(await prisma.historicoStatus.findFirst({ where: { ordem_id: ordem.id } })).toMatchObject({ status_novo: 1, usuario_id: seed.tec.id });
+      expect(await prisma.auditoria.findFirst({ where: { entidade_id: ordem.id } })).toMatchObject({ acao: 'aberto_em_nome', usuario_id: seed.tec.id });
+
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const visto = await ordemServices.buscarPorId(ordem.id);
+      expect(visto.abertoPor).toMatchObject({ id: seed.tec.id });
+    });
+
+    it('usuário comum não abre em nome de outra pessoa; ninguém abre para usuário inativo', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const comum = await ordemServices.criar({ unidade_id: seed.unidade.id, ...dtoBase(), solicitante_id: seed.tec.id });
+      expect(comum).toEqual({ error: expect.stringMatching(/permissão/) });
+
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      const inativo = await ordemServices.criar({ unidade_id: seed.unidade.id, ...dtoBase(), solicitante_id: seed.tecInativo.id });
+      expect(inativo).toEqual({ error: expect.stringMatching(/não está ativo/) });
+      expect(await prisma.ordem.count()).toBe(0);
+    });
+
+    it('o próprio chamado não mostra "aberto por"', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const ordem = (await ordemServices.criar({ unidade_id: seed.unidade.id, ...dtoBase(), solicitante_id: seed.usr.id })) as ordemServices.IOrdem;
+      expect((await ordemServices.buscarPorId(ordem.id)).abertoPor).toBeNull();
+    });
+
     it('recusa unidade inexistente', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const resposta = await ordemServices.criar({ unidade_id: 'nao-existe', ...dtoBase() });

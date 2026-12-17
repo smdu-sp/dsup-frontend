@@ -22,6 +22,17 @@ export const STATUS_CHAMADO: Record<number, { rotulo: string; tom: Tom }> = {
 	4: { rotulo: 'Concluído', tom: 'verde' },
 };
 
+/**
+ * Encerramento automático: chamado parado em "Aguardando avaliação" há
+ * MESES_SEM_AVALIACAO meses é concluído pelo sistema com esta observação.
+ * O texto também identifica o encerramento na tela e no painel (não conta
+ * como aprovação do solicitante) — não altere sem migrar os já gravados.
+ */
+export const MESES_SEM_AVALIACAO = 6;
+export const OBS_SEM_AVALIACAO = 'Sem avaliação por parte do autor do chamado - encerrado face ao tempo decorrido.';
+export const encerradoSemAvaliacao = (s: { status: number; observacao?: string | null }) =>
+	s.status === 3 && s.observacao === OBS_SEM_AVALIACAO;
+
 export const PRIORIDADES: Record<number, { rotulo: string; tom: Tom }> = {
 	1: { rotulo: 'Baixa', tom: 'neutro' },
 	2: { rotulo: 'Média', tom: 'azul' },

@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AJUDA } from '@/lib/ajuda';
-import { dataHora } from '@/lib/chamado';
+import { dataHora, MESES_SEM_AVALIACAO } from '@/lib/chamado';
 import { cn } from '@/lib/utils';
 import type { IOrdem } from '@/shared/services/ordem.services';
 import * as servicoServices from '@/shared/services/servico.services';
@@ -328,7 +328,7 @@ export function Avaliacao({ ordem, servico, usuario }: { ordem: IOrdem; servico:
 					<Ajuda {...AJUDA.chamados.avaliacao} />
 				</div>
 				<p className='text-sm text-muted-foreground'>
-					{servico.tecnico?.nome ?? 'O técnico'} finalizou o serviço em {dataHora(servico.data_fim)}.
+					{servico.tecnico?.nome ?? 'O técnico'} finalizou o serviço em {dataHora(servico.data_fim)}. Sem avaliação em {MESES_SEM_AVALIACAO} meses, o chamado é concluído automaticamente.
 				</p>
 			</div>
 			{servico.descricao && <p className='whitespace-pre-wrap rounded-lg bg-muted/50 px-3 py-2 text-sm'>{servico.descricao}</p>}

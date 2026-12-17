@@ -5,7 +5,7 @@ import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { verificaPagina, verificaLimite } from "@/shared/lib/paginacao";
-import { registrarAbertura } from "@/shared/lib/historico";
+import { auditar, registrarAbertura } from "@/shared/lib/historico";
 import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { PENDENTE, resolveClassificacao } from "@/shared/lib/classificacao";
 import { IUnidade } from "./unidade.services";
@@ -48,6 +48,8 @@ export interface IOrdem {
     telefone: string;
     servicos: IServico[];
     suspensaoAtiva?: boolean;
+    /** Quem abriu, quando a equipe abriu em nome do solicitante. */
+    abertoPor?: { id: string; nome: string } | null;
 }
 
 export interface IPaginadoOrdem {
@@ -225,12 +227,20 @@ async function buscarPorId(id: string): Promise<IOrdem> {
                     },
                     orderBy: { data_inicio: 'desc' },
                 },
+                historicoStatus: {
+                    where: { status_anterior: null },
+                    take: 1,
+                    select: { usuario: { select: { id: true, nome: true } } },
+                },
             },
         });
         if (!ordem) throw new AcaoNaoAutorizada('Ordem não encontrada');
         const suspensaoAtiva = await prisma.servico.findFirst({ where: { ordem_id: id, status: 5 } });
         const classificacaoPendente = await prisma.ordem.count({ where: { AND: [{ id }, PENDENTE] } }) > 0;
-        return { ...ordem, suspensaoAtiva: !!suspensaoAtiva, classificacaoPendente } as unknown as IOrdem;
+        const { historicoStatus, ...resto } = ordem;
+        const abridor = historicoStatus[0]?.usuario ?? null;
+        const abertoPor = abridor && abridor.id !== ordem.solicitante_id ? abridor : null;
+        return { ...resto, abertoPor, suspensaoAtiva: !!suspensaoAtiva, classificacaoPendente } as unknown as IOrdem;
     } catch {
         return undefined as unknown as IOrdem;
     }
@@ -252,12 +262,24 @@ export interface INovaOrdem {
     observacoes: string;
     telefone: string;
     tratar_com?: string;
+    /**
+     * Abrir em nome de outra pessoa (só técnico/administrador). Vazio ou o
+     * próprio usuário = chamado dele mesmo.
+     */
+    solicitante_id?: string | null;
 }
 
 async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> {
-    const solicitante = await getUsuarioAtual();
+    const operador = await getUsuarioAtual();
     try {
-        if (!solicitante) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        if (!operador) throw new AcaoNaoAutorizada(SEM_SESSAO);
+        let solicitante = operador;
+        if (ordemDto.solicitante_id && ordemDto.solicitante_id !== operador.id) {
+            requerPermissao(operador, ['TEC', 'ADM']);
+            const terceiro = await prisma.usuario.findUnique({ where: { id: ordemDto.solicitante_id } });
+            if (!terceiro || terceiro.status !== 1) throw new ErroDeNegocio('O solicitante escolhido não está ativo no sistema. Escolha outra pessoa.');
+            solicitante = terceiro;
+        }
         const unidade = await prisma.unidade.findUnique({ where: { id: ordemDto.unidade_id ?? '' } });
         if (!unidade) throw new ErroDeNegocio('Informe a unidade.');
         if (ordemDto.tipo_id) {
@@ -305,7 +327,14 @@ async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> 
                 prioridade: 1,
             },
           });
-          await registrarAbertura(tx, criada.id, solicitante.id);
+          // O histórico guarda quem de fato abriu: o próprio solicitante ou quem abriu em nome dele.
+          await registrarAbertura(tx, criada.id, operador.id);
+          if (solicitante.id !== operador.id) {
+            await auditar({
+                entidade: 'ordem', entidade_id: criada.id, acao: 'aberto_em_nome', campo: 'solicitante_id',
+                valor_novo: { id: solicitante.id, nome: solicitante.nome }, usuario_id: operador.id,
+            }, tx);
+          }
           return criada;
         });
         return novaOrdem as unknown as IOrdem;

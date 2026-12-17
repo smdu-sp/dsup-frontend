@@ -30,6 +30,7 @@ export default async function NovoChamadoPage() {
 				salas={salas}
 				unidades={unidades}
 				padrao={{ unidade_id: usuario?.unidade_id ?? '', telefone: ultimo?.telefone ?? '', sala_id: ultimo?.sala_id ?? null }}
+				equipe={usuario && ['TEC', 'ADM', 'DEV'].includes(usuario.permissao) ? { eu: { id: usuario.id, nome: usuario.nome } } : undefined}
 			/>
 		</PageShell>
 	);

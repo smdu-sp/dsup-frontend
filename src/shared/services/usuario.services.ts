@@ -319,10 +319,62 @@ async function buscarNovo(login: string): Promise<Resultado<UsuarioEncontrado>> 
     }
 }
 
+export interface SolicitanteOpcao {
+    id: string;
+    nome: string;
+    login: string;
+    unidade_id: string | null;
+    unidade_sigla: string | null;
+    /** Telefone do último chamado dessa pessoa, para não digitar de novo. */
+    telefone: string;
+}
+
+/**
+ * Busca, por nome ou login, quem pode ser o solicitante de um chamado aberto
+ * pela equipe em nome de outra pessoa. Só usuários ativos; no máximo 20.
+ */
+async function buscarSolicitantes(busca: string): Promise<Resultado<SolicitanteOpcao[]>> {
+    const usuarioAtual = await getUsuarioAtual();
+    try {
+        requerPermissao(usuarioAtual, ['TEC', 'ADM']);
+        const termos = (busca ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 5);
+        if (termos.length === 0 || termos.join('').length < 2) return sucesso([]);
+        const usuarios = await prisma.usuario.findMany({
+            where: {
+                status: 1,
+                AND: termos.map((t) => ({ OR: [{ nome: { contains: t } }, { login: { contains: t } }] })),
+            },
+            select: { id: true, nome: true, login: true, unidade_id: true, unidade: { select: { sigla: true } } },
+            orderBy: { nome: 'asc' },
+            take: 20,
+        });
+        const ultimos = usuarios.length
+            ? await prisma.ordem.findMany({
+                where: { solicitante_id: { in: usuarios.map((u) => u.id) } },
+                orderBy: { data_solicitacao: 'desc' },
+                distinct: ['solicitante_id'],
+                select: { solicitante_id: true, telefone: true },
+            })
+            : [];
+        const telefone = new Map(ultimos.map((o) => [o.solicitante_id, o.telefone]));
+        return sucesso(usuarios.map((u) => ({
+            id: u.id,
+            nome: u.nome,
+            login: u.login,
+            unidade_id: u.unidade_id,
+            unidade_sigla: u.unidade?.sigla ?? null,
+            telefone: telefone.get(u.id) ?? '',
+        })));
+    } catch (erro) {
+        return falha(erro);
+    }
+}
+
 export {
     atualizar,
     autorizar,
     buscarNovo,
+    buscarSolicitantes,
     buscarPorId,
     buscarTudo,
     criar,

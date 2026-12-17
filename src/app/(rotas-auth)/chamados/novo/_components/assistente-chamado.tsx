@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-	ArrowLeft, ArrowRight, Check, CircleCheckBig, CircleHelp, Loader2, MapPin, MessageSquareText, Pencil, Send,
+	ArrowLeft, ArrowRight, Check, CircleCheckBig, CircleHelp, Loader2, MapPin, MessageSquareText, Pencil, Send, UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Ajuda } from '@/components/ajuda';
@@ -22,8 +22,10 @@ import type {
 	ICategoriaCatalogo, ISolicitacaoCatalogo, ISubcategoriaCatalogo,
 } from '@/shared/services/catalogo.services';
 import * as ordemServices from '@/shared/services/ordem.services';
+import type { SolicitanteOpcao } from '@/shared/services/usuario.services';
 import { BuscaServico, type ResultadoBusca } from './busca-servico';
 import { CartaoOpcao } from './cartao-opcao';
+import { SeletorSolicitante } from './seletor-solicitante';
 import { SeletorUnidade, type UnidadeOpcao } from './seletor-unidade';
 
 type Etapa = 'categoria' | 'subcategoria' | 'solicitacao' | 'andar' | 'sala' | 'detalhes' | 'revisao';
@@ -54,12 +56,14 @@ function formataTelefone(valor: string) {
 	return d;
 }
 
-export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
+export function AssistenteChamado({ arvore, salas, unidades, padrao, equipe }: {
 	arvore: ICategoriaCatalogo[];
 	salas: SalaOpcao[];
 	unidades: UnidadeOpcao[];
 	/** sala_id: sala do último chamado do usuário, só para lembrar (não vem marcada). */
 	padrao: { unidade_id: string; telefone: string; sala_id: string | null };
+	/** Técnico/administrador: pode abrir em nome de outra pessoa. */
+	equipe?: { eu: { id: string; nome: string } };
 }) {
 	const [etapa, setEtapa] = useState<Etapa>('categoria');
 	const [categoria, setCategoria] = useState<ICategoriaCatalogo | null>(null);
@@ -76,11 +80,21 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	const [observacoes, setObservacoes] = useState('');
 	const [telefone, setTelefone] = useState(formataTelefone(padrao.telefone));
 	const [tratarCom, setTratarCom] = useState('');
+	/** Em nome de quem (só equipe); null = o próprio usuário. */
+	const [solicitante, setSolicitante] = useState<SolicitanteOpcao | null>(null);
 	const [arquivos, setArquivos] = useState<File[]>([]);
 
 	const [erros, setErros] = useState<Record<string, string>>({});
 	const [enviando, setEnviando] = useState(false);
-	const [criado, setCriado] = useState<{ id: string; falhasAnexo: string[] } | null>(null);
+	const [criado, setCriado] = useState<{ id: string; falhasAnexo: string[]; emNomeDe?: string } | null>(null);
+
+	/** Trocar o solicitante traz a unidade e o telefone dele (ou volta aos seus). */
+	function trocarSolicitante(s: SolicitanteOpcao | null) {
+		setSolicitante(s);
+		const uni = s ? s.unidade_id : padrao.unidade_id;
+		setUnidadeId(uni && unidades.some((u) => u.id === uni) ? uni : '');
+		setTelefone(formataTelefone(s ? s.telefone : padrao.telefone));
+	}
 
 	// ---- local ---------------------------------------------------------
 	// Andar e sala vêm só do cadastro: aparecem os andares ativos que têm sala ativa.
@@ -178,13 +192,14 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 				observacoes: observacoes.trim(),
 				telefone,
 				tratar_com: tratarCom.trim() || undefined,
+				solicitante_id: solicitante?.id ?? null,
 			});
 			if (!resposta || 'error' in resposta) {
 				toast.error(resposta?.error ?? 'Não foi possível abrir o chamado.');
 				return;
 			}
 			const { erros: falhasAnexo } = arquivos.length ? await enviarArquivos(resposta.id, arquivos) : { erros: [] };
-			setCriado({ id: resposta.id, falhasAnexo });
+			setCriado({ id: resposta.id, falhasAnexo, emNomeDe: solicitante?.nome });
 			window.scrollTo({ top: 0, behavior: 'smooth' });
 		} finally {
 			setEnviando(false);
@@ -197,8 +212,9 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 			<div className='mx-auto mt-6 max-w-xl rounded-2xl border bg-card p-8 text-center shadow-sm animate-in fade-in zoom-in-95 duration-300'>
 				<CircleCheckBig className='mx-auto size-14 text-emerald-600 dark:text-emerald-400' aria-hidden />
 				<h2 className='mt-4 text-2xl font-semibold'>Chamado {criado.id} aberto!</h2>
+				{criado.emNomeDe && <p className='mt-2 font-medium'>Aberto em nome de {criado.emNomeDe}.</p>}
 				<p className='mt-2 text-muted-foreground'>
-					A equipe técnica já pode ver o seu pedido. Você recebe um e-mail a cada atualização e pode conversar com a equipe pela página do chamado.
+					{criado.emNomeDe ? 'A equipe técnica já pode ver o pedido. O solicitante recebe um e-mail a cada atualização e pode acompanhar e avaliar pela página do chamado.' : <>A equipe técnica já pode ver o seu pedido. Você recebe um e-mail a cada atualização e pode conversar com a equipe pela página do chamado.</>}
 				</p>
 				{criado.falhasAnexo.length > 0 && (
 					<div className='mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'>
@@ -396,8 +412,14 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 				{etapa === 'detalhes' && (
 					<Passo titulo='Conte um pouco mais'>
 						<div className='grid max-w-3xl gap-5 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2'>
+							{equipe && (
+								<Campo rotulo='Solicitante' id='solicitante' className='sm:col-span-2'
+									dica='Para abrir em nome de outra pessoa, busque pelo nome ou login. Ela acompanha e avalia o chamado.'>
+									<SeletorSolicitante id='solicitante' eu={equipe.eu} valor={solicitante} onChange={trocarSolicitante} />
+								</Campo>
+							)}
 							<Campo rotulo='Unidade solicitante' id='unidade' erro={erros.unidade} className='sm:col-span-2'
-								dica='Vem preenchida com a sua; troque se o chamado for para outra unidade.'>
+								dica={solicitante ? 'Vem preenchida com a do solicitante; troque se o chamado for para outra unidade.' : 'Vem preenchida com a sua; troque se o chamado for para outra unidade.'}>
 								<SeletorUnidade id='unidade' unidades={unidades} valor={unidadeId} onChange={setUnidadeId} />
 							</Campo>
 							<Campo
@@ -436,6 +458,12 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 								<p className='font-medium'>{rotuloAndar(andarNumero)} · {nomeSala}</p>
 								<p className='text-sm text-muted-foreground'>{unidade ? `${unidade.sigla} · ${unidade.nome}` : 'Unidade não escolhida'}</p>
 							</Resumo>
+							{solicitante && (
+								<Resumo icone={<UserRound className='size-4' />} titulo='Em nome de' onEditar={() => irPara('detalhes')}>
+									<p className='font-medium'>{solicitante.nome}</p>
+									<p className='text-sm text-muted-foreground'>{solicitante.login}{solicitante.unidade_sigla && ` · ${solicitante.unidade_sigla}`}</p>
+								</Resumo>
+							)}
 							<Resumo icone={<MessageSquareText className='size-4' />} titulo='Detalhes' onEditar={() => irPara('detalhes')}>
 								{observacoes.trim() ? <p className='whitespace-pre-wrap text-sm'>{observacoes.trim()}</p> : <p className='text-sm text-muted-foreground'>Sem detalhes adicionais.</p>}
 								<p className='mt-2 text-sm text-muted-foreground'>

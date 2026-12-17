@@ -128,7 +128,10 @@ function Pedido({ ordem, equipe, tipos }: { ordem: IOrdem; equipe: boolean; tipo
 				<Info icone={<Building2 className='size-4' />} rotulo='Local'>
 					<span className='font-medium' title={ordem.unidade?.nome}>{ordem.unidade?.sigla}</span> · {rotuloAndar(ordem.andar)} · {ordem.sala || 'sala não informada'}
 				</Info>
-				<Info icone={<User className='size-4' />} rotulo='Solicitante'>{ordem.solicitante?.nome ?? '—'}</Info>
+				<Info icone={<User className='size-4' />} rotulo='Solicitante'>
+					{ordem.solicitante?.nome ?? '—'}
+					{ordem.abertoPor && <span className='block text-xs text-muted-foreground'>aberto por {ordem.abertoPor.nome}</span>}
+				</Info>
 				<Info icone={<CalendarClock className='size-4' />} rotulo='Aberto em'>{dataHora(ordem.data_solicitacao)}</Info>
 				{ordem.tratar_com && <Info icone={<UserRound className='size-4' />} rotulo='Tratar com'>{ordem.tratar_com}</Info>}
 				{ordem.telefone && <Info icone={<Phone className='size-4' />} rotulo='Telefone'>{ordem.telefone}</Info>}
