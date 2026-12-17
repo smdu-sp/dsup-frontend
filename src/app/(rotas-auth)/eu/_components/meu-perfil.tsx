@@ -28,7 +28,7 @@ export function MeuPerfil({ usuario, unidades }: {
 
 	return (
 		<SectionCard title='Meus dados'>
-			<dl className='mb-6 grid gap-4 sm:grid-cols-3'>
+			<dl className='mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3'>
 				<div><dt className='text-xs text-muted-foreground'>Login de rede</dt><dd className='text-sm font-medium'>{usuario.login}</dd></div>
 				<div className='sm:col-span-2'><dt className='text-xs text-muted-foreground'>E-mail</dt><dd className='text-sm font-medium'>{usuario.email}</dd></div>
 				<div className='sm:col-span-3'>

@@ -211,7 +211,7 @@ export function DashboardSkeleton() {
 		<div className="mx-auto w-full px-4 py-6 pb-16 sm:px-6 lg:px-8">
 			<PageHeaderSkeleton withActions />
 			<StatGroupSkeleton items={4} />
-			<div className="mt-6 grid gap-6 lg:grid-cols-2">
+			<div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<CardSkeleton lines={5} />
 				<CardSkeleton lines={5} />
 			</div>

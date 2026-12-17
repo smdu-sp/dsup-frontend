@@ -40,7 +40,7 @@ export function DetalheChamado({ ordem, usuario, tecnicos, tipos }: {
 	const aguardandoAvaliacao = atual?.status === 2;
 
 	return (
-		<div className='grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]'>
+		<div className='grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]'>
 			<div className='flex min-w-0 flex-col gap-4'>
 				<Pedido ordem={ordem} equipe={equipe} tipos={tipos} />
 
@@ -62,7 +62,7 @@ export function DetalheChamado({ ordem, usuario, tecnicos, tipos }: {
 				<Historico ordem={ordem} mostrarTrocas={equipe} />
 			</div>
 
-			<aside className='grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] xl:sticky xl:top-4 xl:grid-cols-1'>
+			<aside className='grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] xl:sticky xl:top-4 xl:grid-cols-1'>
 				<ConversaChamado ordemId={ordem.id} usuarioId={usuario.id} />
 				<AnexosChamado ordemId={ordem.id} podeEnviar={ordem.status !== 4} podeRemover={admin} />
 			</aside>
@@ -124,7 +124,7 @@ function Pedido({ ordem, equipe, tipos }: { ordem: IOrdem; equipe: boolean; tipo
 
 			<p className='whitespace-pre-wrap rounded-lg bg-muted/50 px-4 py-3 text-sm leading-relaxed'>{ordem.observacoes || 'Sem descrição.'}</p>
 
-			<dl className='grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3'>
+			<dl className='grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3'>
 				<Info icone={<Building2 className='size-4' />} rotulo='Local'>
 					<span className='font-medium' title={ordem.unidade?.nome}>{ordem.unidade?.sigla}</span> · {rotuloAndar(ordem.andar)} · {ordem.sala || 'sala não informada'}
 				</Info>

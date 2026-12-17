@@ -133,7 +133,7 @@ export function ListaUsuarios({ usuarios, total, filtro, ehDev, unidades }: {
 				</div>
 				{ehDev && (
 					<Select value={String(filtro.status)} onValueChange={(v) => aplicar({ status: Number(v) })}>
-						<SelectTrigger className='w-36' aria-label='Situação'><SelectValue /></SelectTrigger>
+						<SelectTrigger className='w-full sm:w-36' aria-label='Situação'><SelectValue /></SelectTrigger>
 						<SelectContent>
 							<SelectItem value='1'>Ativos</SelectItem>
 							<SelectItem value='2'>Inativos</SelectItem>

@@ -149,7 +149,7 @@ export default async function InicioPage() {
 				/>
 			</div>
 
-			<div className='mt-6 grid items-start gap-4 lg:grid-cols-2'>
+			<div className='mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-2'>
 				{tecnico && (
 					<Lista
 						titulo='Meus atendimentos'

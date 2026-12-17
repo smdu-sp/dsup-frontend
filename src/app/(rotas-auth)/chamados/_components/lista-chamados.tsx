@@ -139,7 +139,7 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes, visao = '
 		<Card className='gap-0 px-4 py-4 sm:px-5'>
 			<div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
 				<Tabs value={String(filtro.status)} onValueChange={(v) => aplicar({ status: Number(v) })}>
-					<TabsList className='h-auto flex-wrap'>
+					<TabsList>
 						<TabsTrigger value='0'>Todos</TabsTrigger>
 						{Object.entries(STATUS_CHAMADO).map(([k, s]) => (
 							<TabsTrigger key={k} value={k}>{s.rotulo}</TabsTrigger>

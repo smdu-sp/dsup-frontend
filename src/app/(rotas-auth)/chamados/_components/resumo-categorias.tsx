@@ -63,7 +63,7 @@ export function ResumoCategorias({ itens, abertoInicial, categoriaAtual, visao }
 			</div>
 
 			{aberto && (
-				<div id='resumo-categorias' className='mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'>
+				<div id='resumo-categorias' className='mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'>
 					{itens.length === 0 && <p className='text-sm text-muted-foreground'>Nenhum chamado aberto ou em atendimento.</p>}
 					{itens.map((c) => {
 						const chave = c.id ?? 'nenhuma';

@@ -114,7 +114,7 @@ export function Relatorios({ anos }: { anos: number[] }) {
 
 			{!!linhas?.length && (
 				<div className={carregando ? 'flex flex-col gap-4 opacity-60 transition-opacity' : 'flex flex-col gap-4 transition-opacity'}>
-					<div className='grid gap-4 md:grid-cols-3'>
+					<div className='grid grid-cols-1 gap-4 md:grid-cols-3'>
 						{resumos.map((r) => (
 							<SectionCard key={r.titulo} title={r.titulo}>
 								<ul className='space-y-1.5 text-sm'>

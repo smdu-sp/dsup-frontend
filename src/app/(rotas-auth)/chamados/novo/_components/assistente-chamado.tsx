@@ -293,7 +293,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao, equipe }: {
 				{etapa === 'categoria' && (
 					<Passo titulo='Sobre o que é o seu chamado?' subtitulo='Busque pelo que você precisa ou escolha uma categoria.'>
 						<BuscaServico arvore={arvore} onEscolher={escolherBusca} />
-						<div className='mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>
+						<div className='mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'>
 							{arvore.map((c, i) => (
 								<CartaoOpcao
 									key={c.id} indice={i}
@@ -311,7 +311,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao, equipe }: {
 
 				{etapa === 'subcategoria' && categoria && (
 					<Passo titulo={`${categoria.nome}: qual destas opções?`} subtitulo='Escolha a que mais se aproxima do que você precisa.'>
-						<div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>
+						<div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'>
 							{categoria.subcategorias.map((s, i) => (
 								<CartaoOpcao
 									key={s.id} indice={i}
@@ -329,7 +329,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao, equipe }: {
 
 				{etapa === 'solicitacao' && subcategoria && (
 					<Passo titulo='Qual serviço você precisa?' subtitulo={subcategoria.nome}>
-						<div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>
+						<div className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'>
 							{subcategoria.solicitacoes.map((s, i) => (
 								<CartaoOpcao
 									key={s.id} indice={i}
@@ -411,7 +411,7 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao, equipe }: {
 
 				{etapa === 'detalhes' && (
 					<Passo titulo='Conte um pouco mais'>
-						<div className='grid max-w-3xl gap-5 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2'>
+						<div className='grid grid-cols-1 max-w-3xl gap-5 rounded-xl border bg-card p-5 shadow-xs sm:grid-cols-2'>
 							{equipe && (
 								<Campo rotulo='Solicitante' id='solicitante' className='sm:col-span-2'
 									dica='Para abrir em nome de outra pessoa, busque pelo nome ou login. Ela acompanha e avalia o chamado.'>

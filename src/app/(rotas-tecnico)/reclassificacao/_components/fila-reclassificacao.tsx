@@ -210,12 +210,12 @@ export function FilaReclassificacao({ arvore, tipos, anos, resumoInicial, buscaI
 						<TabsTrigger value='todos'>Todos</TabsTrigger>
 					</TabsList>
 				</Tabs>
-				<div className='relative min-w-64 flex-1'>
+				<div className='relative w-full flex-1 sm:w-auto sm:min-w-64'>
 					<Search className='pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' />
 					<Input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder='Buscar na descrição, nº do chamado ou sala…' className='pl-9' aria-label='Buscar chamados' />
 				</div>
 				<Select value={filtros.tipo_id || TODOS} onValueChange={(v) => mudaFiltro({ tipo_id: v === TODOS ? '' : v })}>
-					<SelectTrigger className='w-44 shrink-0' aria-label='Tipo antigo'><SelectValue /></SelectTrigger>
+					<SelectTrigger className='w-full sm:w-44 sm:shrink-0' aria-label='Tipo antigo'><SelectValue /></SelectTrigger>
 					<SelectContent>
 						<SelectItem value={TODOS}>Todos os tipos</SelectItem>
 						{tipos.map((t) => <SelectItem key={t.id} value={t.id}>Tipo: {t.nome}</SelectItem>)}
@@ -223,7 +223,7 @@ export function FilaReclassificacao({ arvore, tipos, anos, resumoInicial, buscaI
 					</SelectContent>
 				</Select>
 				<Select value={filtros.categoria_id || TODOS} onValueChange={(v) => mudaFiltro({ categoria_id: v === TODOS ? '' : v })}>
-					<SelectTrigger className='w-52 shrink-0' aria-label='Categoria atual'><SelectValue /></SelectTrigger>
+					<SelectTrigger className='w-full sm:w-52 sm:shrink-0' aria-label='Categoria atual'><SelectValue /></SelectTrigger>
 					<SelectContent>
 						<SelectItem value={TODOS}>Qualquer categoria</SelectItem>
 						<SelectItem value='nenhuma'>Sem categoria</SelectItem>
@@ -231,7 +231,7 @@ export function FilaReclassificacao({ arvore, tipos, anos, resumoInicial, buscaI
 					</SelectContent>
 				</Select>
 				<Select value={filtros.ano ? String(filtros.ano) : TODOS} onValueChange={(v) => mudaFiltro({ ano: v === TODOS ? undefined : Number(v) })}>
-					<SelectTrigger className='w-40 shrink-0 whitespace-nowrap' aria-label='Ano'><SelectValue /></SelectTrigger>
+					<SelectTrigger className='min-w-0 flex-1 whitespace-nowrap sm:w-40 sm:flex-none sm:shrink-0' aria-label='Ano'><SelectValue /></SelectTrigger>
 					<SelectContent>
 						<SelectItem value={TODOS}>Todos os anos</SelectItem>
 						{anos.map((a) => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
@@ -240,7 +240,7 @@ export function FilaReclassificacao({ arvore, tipos, anos, resumoInicial, buscaI
 				<Ajuda {...AJUDA.reclassificacao.atalhos} />
 			</div>
 
-			<div className='grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]'>
+			<div className='grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]'>
 				{/* Lista */}
 				<section className='overflow-hidden rounded-xl border bg-card shadow-xs' aria-label='Chamados'>
 					<div className='flex items-center gap-3 border-b px-3 py-2 text-sm'>

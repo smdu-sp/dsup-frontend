@@ -16,7 +16,7 @@ export default function Login() {
 				<div className='w-full max-w-sm md:max-w-3xl'>
 					<div className='flex flex-col gap-6'>
 						<Card className='overflow-hidden py-0'>
-							<CardContent className='relative grid p-0 md:grid-cols-2'>
+							<CardContent className='relative grid grid-cols-1 p-0 md:grid-cols-2'>
 								<LoginForm />
 								<Imagem />
 								<ModeToggle className='absolute right-2 top-2 z-50' />

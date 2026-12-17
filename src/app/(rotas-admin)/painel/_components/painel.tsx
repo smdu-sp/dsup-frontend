@@ -102,7 +102,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 			{/* Ao trocar filtro, mantém a tela anterior esmaecida em vez de piscar. */}
 			<div className={carregando ? 'space-y-8 opacity-60 transition-opacity' : 'space-y-8 transition-opacity'}>
 				<Secao titulo='Situação agora'>
-					<div className='grid gap-3 sm:grid-cols-3'>
+					<div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
 						<Kpi
 							titulo='Na fila'
 							ajuda={AJUDA.painel.naFila}
@@ -125,7 +125,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 				</Secao>
 
 				<Secao titulo='No período' descricao={dados.filtro.anterior ? `${rotuloPeriodo}, comparado ao período anterior de mesma duração` : rotuloPeriodo}>
-					<div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-5'>
+					<div className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5'>
 						<Kpi titulo='Entraram' valor={fmtNum(p.entraram.valor)} detalhe={<Variacao atual={p.entraram.valor} anterior={p.entraram.anterior} />} />
 						<Kpi titulo='Resolvidos' valor={fmtNum(p.resolvidos.valor)} detalhe={<Variacao atual={p.resolvidos.valor} anterior={p.resolvidos.anterior} />} />
 						<Kpi
@@ -164,7 +164,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 					</div>
 				</Secao>
 
-				<div className='grid gap-4 xl:grid-cols-3'>
+				<div className='grid grid-cols-1 gap-4 xl:grid-cols-3'>
 					<Cartao
 						className='xl:col-span-2'
 						titulo='Entrada × resolução'
@@ -187,7 +187,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 					</Cartao>
 				</div>
 
-				<div className='grid gap-4 xl:grid-cols-2'>
+				<div className='grid grid-cols-1 gap-4 xl:grid-cols-2'>
 					<Cartao
 						titulo='O que mais se pede'
 						ajuda={AJUDA.painel.pedidos}
@@ -224,7 +224,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 					</Cartao>
 				</div>
 
-				<div className='grid gap-4 xl:grid-cols-2'>
+				<div className='grid grid-cols-1 gap-4 xl:grid-cols-2'>
 					<Cartao
 						titulo='Quando os chamados chegam'
 						ajuda={AJUDA.painel.calor}
@@ -260,7 +260,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 					</Cartao>
 				</div>
 
-				<div className='grid gap-4 xl:grid-cols-3'>
+				<div className='grid grid-cols-1 gap-4 xl:grid-cols-3'>
 					<Cartao
 						className='xl:col-span-2'
 						titulo='Reincidência'
@@ -339,7 +339,7 @@ export function Painel({ dados, opcoes, filtros }: { dados: IPainelCompleto; opc
 						)}
 					</Cartao>
 
-				<div className='grid gap-4 xl:grid-cols-3'>
+				<div className='grid grid-cols-1 gap-4 xl:grid-cols-3'>
 					<Cartao titulo='Tempo em suspensão' ajuda={AJUDA.painel.suspensao}>
 						<dl className='grid grid-cols-2 gap-3 text-sm'>
 							<Numero

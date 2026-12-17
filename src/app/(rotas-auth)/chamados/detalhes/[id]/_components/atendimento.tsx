@@ -97,7 +97,7 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 				{trocando ? (
 					<>
 						<Select value={novoTecnico} onValueChange={setNovoTecnico}>
-							<SelectTrigger className='w-64' aria-label='Novo técnico'><SelectValue placeholder='Escolha o técnico' /></SelectTrigger>
+							<SelectTrigger className='w-full sm:w-64' aria-label='Novo técnico'><SelectValue placeholder='Escolha o técnico' /></SelectTrigger>
 							<SelectContent>
 								{tecnicos.filter((t) => t.id !== servico.tecnico_id).map((t) => (
 									<SelectItem key={t.id} value={t.id}>{t.nome}</SelectItem>

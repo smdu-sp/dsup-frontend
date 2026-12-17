@@ -183,7 +183,7 @@ export function ListaBarras({ itens }: {
 			{itens.map((i) => (
 				<li key={i.chave} className='text-sm' title={i.titulo}>
 					<div className='mb-1 flex items-baseline gap-2'>
-						<span className='min-w-0 flex-1 truncate'>{i.rotulo}</span>
+						<span className='min-w-0 flex-1 break-words sm:truncate'>{i.rotulo}</span>
 						<span className='shrink-0 font-medium tabular-nums'>{fmtNum(i.valor)}</span>
 						{i.extra && <span className='w-24 shrink-0 text-right text-xs text-muted-foreground tabular-nums'>{i.extra}</span>}
 					</div>
