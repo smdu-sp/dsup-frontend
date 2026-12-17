@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { TextoCortado } from '@/components/texto-cortado';
 
 export interface OpcaoCombobox {
 	valor: string;
@@ -51,10 +52,10 @@ export function Combobox({ opcoes, valor, onChange, placeholder, textoTodos, vaz
 					<span className={cn('flex min-w-0 items-center gap-2 truncate', !atual && 'text-muted-foreground')}>
 						{icone}
 						{atual ? (
-							<span className='truncate'>
+							<TextoCortado lado='bottom' texto={atual.detalhe ? `${atual.rotulo} · ${atual.detalhe}` : atual.rotulo}>
 								<span className='font-medium'>{atual.rotulo}</span>
 								{atual.detalhe && <span className='text-muted-foreground'> · {atual.detalhe}</span>}
-							</span>
+							</TextoCortado>
 						) : (
 							(textoTodos ?? placeholder)
 						)}
@@ -71,7 +72,7 @@ export function Combobox({ opcoes, valor, onChange, placeholder, textoTodos, vaz
 							<CommandGroup>
 								<CommandItem value={`__todos__ ${textoTodos}`} onSelect={() => escolher('')}>
 									<X className={cn('size-4', valor ? 'opacity-60' : 'opacity-0')} />
-									{textoTodos}
+									<TextoCortado>{textoTodos}</TextoCortado>
 								</CommandItem>
 							</CommandGroup>
 						)}
@@ -79,8 +80,10 @@ export function Combobox({ opcoes, valor, onChange, placeholder, textoTodos, vaz
 							{opcoes.map((o) => (
 								<CommandItem key={o.valor} value={`${o.rotulo} ${o.detalhe ?? ''} ${o.valor}`} onSelect={() => escolher(o.valor)}>
 									<Check className={cn('size-4', o.valor === valor ? 'opacity-100' : 'opacity-0')} />
-									<span className='font-medium'>{o.rotulo}</span>
-									{o.detalhe && <span className='truncate text-muted-foreground'>{o.detalhe}</span>}
+									<TextoCortado texto={o.detalhe ? `${o.rotulo} · ${o.detalhe}` : o.rotulo}>
+										<span className='font-medium'>{o.rotulo}</span>
+										{o.detalhe && <span className='text-muted-foreground'> · {o.detalhe}</span>}
+									</TextoCortado>
 								</CommandItem>
 							))}
 						</CommandGroup>

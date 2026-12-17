@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ChevronsUpDown } from 'lucide-react';
 import { IconeCatalogo } from '@/components/icone-catalogo';
+import { TextoCortado } from '@/components/texto-cortado';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -41,7 +42,7 @@ export function SeletorClassificacao({ folhas, onEscolher, desabilitado }: {
 										value={normaliza(`${f.categoria.nome} ${f.rotulo} ${f.termos.map((t) => t.termo).join(' ')}`)}
 										onSelect={() => { setAberto(false); onEscolher(f); }}>
 										<IconeCatalogo nome={f.categoria.icone} className='size-4 text-primary' />
-										<span className='truncate'>{f.solicitacao ? f.rotulo : `${f.rotulo} (sem serviços abaixo)`}</span>
+										<TextoCortado>{f.solicitacao ? f.rotulo : `${f.rotulo} (sem serviços abaixo)`}</TextoCortado>
 									</CommandItem>
 								))}
 							</CommandGroup>

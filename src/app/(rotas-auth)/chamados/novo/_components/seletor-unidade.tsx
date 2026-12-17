@@ -5,6 +5,7 @@ import { Check, ChevronsUpDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { TextoCortado } from '@/components/texto-cortado';
 import { cn } from '@/lib/utils';
 
 export interface UnidadeOpcao { id: string; nome: string; sigla: string }
@@ -19,9 +20,9 @@ export function SeletorUnidade({ unidades, valor, onChange, id }: {
 		<Popover open={aberto} onOpenChange={setAberto}>
 			<PopoverTrigger asChild>
 				<Button id={id} type='button' variant='outline' role='combobox' aria-expanded={aberto} className='h-10 w-full justify-between font-normal'>
-					<span className={cn('truncate', !atual && 'text-muted-foreground')}>
+					<TextoCortado lado='bottom' texto={atual ? `${atual.sigla} · ${atual.nome}` : undefined} className={cn(!atual && 'text-muted-foreground')}>
 						{atual ? <><strong className='font-semibold'>{atual.sigla}</strong> · {atual.nome}</> : 'Escolha a unidade'}
-					</span>
+					</TextoCortado>
 					<ChevronsUpDown className='size-4 shrink-0 opacity-50' />
 				</Button>
 			</PopoverTrigger>
@@ -34,7 +35,7 @@ export function SeletorUnidade({ unidades, valor, onChange, id }: {
 							<CommandItem key={u.id} value={`${u.sigla} ${u.nome}`} onSelect={() => { onChange(u.id); setAberto(false); }}>
 								<Check className={cn('size-4', u.id === valor ? 'opacity-100' : 'opacity-0')} />
 								<span className='font-semibold'>{u.sigla}</span>
-								<span className='truncate text-muted-foreground'>{u.nome}</span>
+								<TextoCortado texto={`${u.sigla} · ${u.nome}`} className='text-muted-foreground'>{u.nome}</TextoCortado>
 							</CommandItem>
 						))}
 					</CommandList>
