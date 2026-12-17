@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Plus, Wrench } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { Ajuda } from '@/components/ajuda';
 import { Button } from '@/components/ui/button';
 import { AJUDA } from '@/lib/ajuda';
@@ -70,9 +72,12 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 				title='Chamados'
 				badge={<Ajuda {...AJUDA.chamados.lista} />}
 				actions={
-					<Button asChild>
-						<Link href='/chamados/novo'><Plus /> Novo chamado</Link>
-					</Button>
+					<>
+						<ComoFunciona guia={GUIAS.lista} />
+						<Button asChild>
+							<Link href='/chamados/novo'><Plus /> Novo chamado</Link>
+						</Button>
+					</>
 				}
 			/>
 			<ListaChamados

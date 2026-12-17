@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation';
 import { UserRound } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { Selo } from '@/components/selo';
 import { PERFIS } from '@/lib/chamado';
 import * as unidadeServices from '@/shared/services/unidade.services';
@@ -18,6 +20,7 @@ export default async function EuPage() {
 				icon={UserRound}
 				title={usuario.nome}
 				badge={<Selo tom={PERFIS[usuario.permissao]?.tom}>{PERFIS[usuario.permissao]?.rotulo ?? usuario.permissao}</Selo>}
+				actions={<ComoFunciona guia={GUIAS.perfil} />}
 			/>
 			<MeuPerfil
 				usuario={{ id: usuario.id, login: usuario.login, email: usuario.email, permissao: usuario.permissao, unidade_id: usuario.unidade_id ?? '' }}

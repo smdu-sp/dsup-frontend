@@ -1,5 +1,7 @@
 import { CirclePlus } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { getUsuarioAtual } from '@/shared/lib/getUsuarioAtual';
 import { prisma } from '@/shared/lib/prisma';
 import { listarArvore } from '@/shared/services/catalogo.services';
@@ -22,7 +24,7 @@ export default async function NovoChamadoPage() {
 
 	return (
 		<PageShell max='wide'>
-			<PageHeader icon={CirclePlus} title='Novo chamado' />
+			<PageHeader icon={CirclePlus} title='Novo chamado' actions={<ComoFunciona guia={GUIAS.novo} />} />
 			<AssistenteChamado
 				arvore={arvore}
 				salas={salas}

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ChevronLeft, Wrench } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
+import { ComoFunciona } from '@/components/como-funciona';
+import { GUIAS } from '@/lib/guias';
 import { Selo } from '@/components/selo';
 import { PRIORIDADES, STATUS_CHAMADO } from '@/lib/chamado';
 import { ehTecnico } from '@/shared/lib/permissao';
@@ -33,6 +35,7 @@ export default async function ChamadoPage({ params }: { params: Promise<{ id: st
 			<PageHeader
 				icon={Wrench}
 				title={`Chamado ${ordem.id}`}
+				actions={<ComoFunciona guia={GUIAS.detalhe} />}
 				breadcrumb={
 					<Link href='/chamados' className='inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground'>
 						<ChevronLeft className='size-4' /> Chamados
