@@ -110,6 +110,7 @@ describe('sala.services (integração)', () => {
 
     const r = await salas.cadastrarSugestao(21, 'COPA');
     expect(r).toEqual({ ok: true, data: { chamadosVinculados: 2 } });
+    expect(await prisma.ordemSala.count({ where: { ordem_id: { in: ['L-1', 'L-2', 'L-3'] } } })).toBe(2);
     const l2 = await prisma.ordem.findUnique({ where: { id: 'L-2' } });
     expect(l2?.sala).toBe('copa ');
     expect(l2?.sala_id).not.toBeNull();
@@ -123,7 +124,7 @@ describe('sala.services (integração)', () => {
     const base = () => ({ unidade_id: seed.unidade.id, solicitante_id: seed.usr.id, observacoes: 'x' });
     const sala = (andar: number, nome: string) => prisma.sala.create({ data: { andar, nome } });
     const ordem = (id: string, s: { id: string; andar: number; nome: string }, texto = s.nome, andarTexto = s.andar) =>
-      prisma.ordem.create({ data: { ...base(), id, andar: andarTexto, sala: texto, sala_id: s.id } });
+      prisma.ordem.create({ data: { ...base(), id, andar: andarTexto, sala: texto, sala_id: s.id, salas: { create: { sala_id: s.id } } } });
 
     it('propõe nome no padrão, andar pelo número e une as repetidas', async () => {
       await andares(8, 17, 22);
@@ -211,6 +212,64 @@ describe('sala.services (integração)', () => {
       comoUsuario(seed.tec);
       expect((await salas.unificar({ salaIds: [s.id], andar: 8, nome: '81' })).ok).toBe(false);
       expect(await salas.propostaPadronizacao()).toEqual([]);
+    });
+
+    it('propõe separar quando o nome tem mais de uma sala', async () => {
+      await andares(8);
+      const varias = await sala(8, '83B e 84');
+      const s84 = await sala(8, '84');
+      await ordem('V-1', varias);
+      const propostas = await salas.propostaPadronizacao();
+      expect(propostas.find((p) => p.salas[0].id === varias.id)).toMatchObject({ andar: 8, nome: '83B, 84', motivos: ['varias'], chamadosAtualizados: 1 });
+      expect(propostas.some((p) => p.salas.some((s) => s.id === s84.id))).toBe(false);
+    });
+
+    it('separa: cria as que faltam, reaproveita as que existem e liga os chamados a todas', async () => {
+      await andares(8);
+      const varias = await sala(8, '83B e 84');
+      const s84 = await sala(8, '84');
+      await ordem('V-1', varias);
+      await ordem('V-2', s84);
+      const r = await salas.separar({ salaId: varias.id, andar: 8, nomes: ['83b', '84'] });
+      expect(r).toEqual({ ok: true, data: { salasCriadas: 1, chamadosAtualizados: 1 } });
+      const restantes = await prisma.sala.findMany({ orderBy: { nome: 'asc' } });
+      expect(restantes.map((s) => s.nome)).toEqual(['83B', '84']);
+      const v1 = await prisma.ordem.findUniqueOrThrow({ where: { id: 'V-1' }, include: { salas: true } });
+      const s83b = restantes.find((s) => s.nome === '83B')!;
+      expect(v1).toMatchObject({ sala_id: s83b.id, andar: 8, sala: '83B, 84' });
+      expect(v1.salas.map((l) => l.sala_id).sort()).toEqual([s83b.id, s84.id].sort());
+      const aud = await prisma.auditoria.findFirst({ where: { entidade: 'sala', acao: 'separar' } });
+      expect(JSON.parse(aud!.valor_anterior!).chamados).toEqual([{ id: 'V-1', andar: 8, sala: '83B e 84' }]);
+      // A sala que ficou com dois chamados conta os dois.
+      expect((await salas.listar()).find((s) => s.id === s84.id)?.totalChamados).toBe(2);
+    });
+
+    it('unir uma sala de chamado com várias salas mantém as outras e refaz o texto', async () => {
+      await andares(8);
+      const a = await sala(8, '83B');
+      const b = await sala(8, '84');
+      const dup = await sala(8, 'Sala 84');
+      await prisma.ordem.create({ data: { ...base(), id: 'M-1', andar: 8, sala: '83B, Sala 84', sala_id: a.id, salas: { create: [{ sala_id: a.id }, { sala_id: dup.id }] } } });
+      await ordem('M-2', b);
+      const r = await salas.unificar({ salaIds: [b.id, dup.id], andar: 8, nome: '84' });
+      expect(r.ok).toBe(true);
+      const m1 = await prisma.ordem.findUniqueOrThrow({ where: { id: 'M-1' }, include: { salas: true } });
+      expect(m1).toMatchObject({ sala_id: a.id, sala: '83B, 84' });
+      expect(m1.salas.map((l) => l.sala_id).sort()).toEqual([a.id, b.id].sort());
+    });
+
+    it('cadastrar sugestão com mais de uma sala cria as duas e liga os chamados', async () => {
+      await andares(8);
+      await prisma.ordem.create({ data: { ...base(), id: 'S-1', andar: 8, sala: '83B e 84' } });
+      expect(await salas.cadastrarSugestao(8, '83B e 84')).toEqual({ ok: true, data: { chamadosVinculados: 1 } });
+      expect((await prisma.sala.findMany({ orderBy: { nome: 'asc' } })).map((s) => s.nome)).toEqual(['83B', '84']);
+      expect(await prisma.ordemSala.count({ where: { ordem_id: 'S-1' } })).toBe(2);
+    });
+
+    it('não une num nome com mais de uma sala', async () => {
+      await andares(8);
+      const s = await sala(8, '81');
+      expect(await salas.unificar({ salaIds: [s.id], andar: 8, nome: '81 e 82' })).toMatchObject({ ok: false, error: expect.stringMatching(/Separar/) });
     });
   });
 });

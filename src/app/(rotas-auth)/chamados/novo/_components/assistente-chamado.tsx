@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
-	ArrowLeft, Check, CircleCheckBig, CircleHelp, Loader2, MapPin, MessageSquareText, Pencil, Send,
+	ArrowLeft, ArrowRight, Check, CircleCheckBig, CircleHelp, Loader2, MapPin, MessageSquareText, Pencil, Send,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Ajuda } from '@/components/ajuda';
@@ -44,6 +44,9 @@ function siglaAndar(andar: number) {
 
 interface SalaOpcao { id: string; andar: number; nome: string }
 
+/** Igual ao limite do servidor (ordem.services). */
+const MAX_SALAS = 10;
+
 function formataTelefone(valor: string) {
 	const d = valor.replace(/\D/g, '').slice(0, 11);
 	if (d.length > 9) return `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
@@ -67,7 +70,8 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 
 	const [unidadeId, setUnidadeId] = useState(unidades.some((u) => u.id === padrao.unidade_id) ? padrao.unidade_id : '');
 	const [andar, setAndar] = useState<string>('');
-	const [salaId, setSalaId] = useState<string>('');
+	/** Salas marcadas, na ordem em que foram marcadas (a primeira é a principal). */
+	const [salaIds, setSalaIds] = useState<string[]>([]);
 
 	const [observacoes, setObservacoes] = useState('');
 	const [telefone, setTelefone] = useState(formataTelefone(padrao.telefone));
@@ -87,8 +91,8 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	}, [salas]);
 	const andarNumero = Number.parseInt(andar, 10);
 	const salasDoAndar = useMemo(() => salas.filter((s) => s.andar === andarNumero), [salas, andarNumero]);
-	const salaEscolhida = salasDoAndar.find((s) => s.id === salaId);
-	const nomeSala = salaEscolhida?.nome ?? '';
+	const salasEscolhidas = salaIds.map((id) => salasDoAndar.find((s) => s.id === id)).filter((s): s is SalaOpcao => !!s);
+	const nomeSala = salasEscolhidas.map((s) => s.nome).join(', ');
 	const unidade = unidades.find((u) => u.id === unidadeId);
 	/** Último local usado pelo usuário: ganha um selo de lembrete, sem vir marcado. */
 	const ultimaSala = salas.find((s) => s.id === padrao.sala_id);
@@ -122,12 +126,16 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 	}
 	function escolherAndar(numero: number) {
 		// Trocar de andar desfaz a sala: ela é sempre escolhida dentro do andar.
-		if (numero !== andarNumero) setSalaId('');
+		if (numero !== andarNumero) setSalaIds([]);
 		setAndar(String(numero));
 		irPara('sala');
 	}
-	function escolherSala(id: string) {
-		setSalaId(id);
+	function alternarSala(id: string) {
+		setErros({});
+		setSalaIds((atual) => atual.includes(id) ? atual.filter((x) => x !== id) : atual.length >= MAX_SALAS ? atual : [...atual, id]);
+	}
+	function continuarDaSala() {
+		if (salasEscolhidas.length === 0) { setErros({ sala: 'Marque ao menos uma sala.' }); return; }
 		irPara('detalhes');
 	}
 
@@ -157,13 +165,13 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 
 	async function abrirChamado() {
 		if (!categoria) return;
-		if (!salaEscolhida) { irPara(andar ? 'sala' : 'andar'); return; }
+		if (salasEscolhidas.length === 0) { irPara(andar ? 'sala' : 'andar'); return; }
 		if (!validaDetalhes()) { irPara('detalhes'); return; }
 		setEnviando(true);
 		try {
 			const resposta = await ordemServices.criar({
 				unidade_id: unidadeId,
-				sala_id: salaId,
+				sala_ids: salasEscolhidas.map((s) => s.id),
 				categoria_id: categoria.id,
 				subcategoria_id: subcategoria?.id ?? null,
 				solicitacao_id: solicitacao?.id ?? null,
@@ -349,14 +357,14 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 				)}
 
 				{etapa === 'sala' && (
-					<Passo titulo={`Em qual sala do ${rotuloAndar(andarNumero)}?`} ajuda={<Ajuda {...AJUDA.novo.sala} />}>
+					<Passo titulo={`Em qual sala do ${rotuloAndar(andarNumero)}?`} subtitulo='Se for em mais de uma sala, marque todas.' ajuda={<Ajuda {...AJUDA.novo.sala} />}>
 						<div className='mb-4 flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3'>
 							<span className='grid size-10 shrink-0 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground tabular-nums'>
 								{siglaAndar(andarNumero)}
 							</span>
 							<p className='min-w-48 flex-1 text-sm'>
 								Andar escolhido: <strong>{rotuloAndar(andarNumero)}</strong>.
-								<span className='block text-muted-foreground'>Se não for este, troque antes de escolher a sala.</span>
+								<span className='block text-muted-foreground'>Se não for este, troque antes de escolher as salas.</span>
 							</p>
 							<Button variant='outline' size='sm' className='max-sm:w-full' onClick={() => irPara('andar')}>Trocar andar</Button>
 						</div>
@@ -366,10 +374,20 @@ export function AssistenteChamado({ arvore, salas, unidades, padrao }: {
 									key={s.id} indice={i}
 									titulo={s.nome}
 									lembrete={ultimaSala?.id === s.id}
-									selecionado={salaId === s.id}
-									onClick={() => escolherSala(s.id)}
+									selecionado={salaIds.includes(s.id)}
+									marcavel
+									desabilitado={!salaIds.includes(s.id) && salaIds.length >= MAX_SALAS}
+									onClick={() => alternarSala(s.id)}
 								/>
 							))}
+						</div>
+						<div className='sticky bottom-3 z-10 mt-4 flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border bg-background/95 px-4 py-3 shadow-sm backdrop-blur'>
+							<p className='min-w-48 flex-1 text-sm' aria-live='polite'>
+								{salasEscolhidas.length === 0
+									? <span className={cn('text-muted-foreground', erros.sala && 'font-medium text-destructive')}>{erros.sala ?? 'Nenhuma sala marcada.'}</span>
+									: <>{salasEscolhidas.length === 1 ? 'Sala marcada' : `${salasEscolhidas.length} salas marcadas`}: <strong>{nomeSala}</strong>{salaIds.length >= MAX_SALAS && <span className='block text-xs text-muted-foreground'>Máximo de {MAX_SALAS} salas por chamado.</span>}</>}
+							</p>
+							<Button className='max-sm:w-full' onClick={continuarDaSala}>Continuar <ArrowRight /></Button>
 						</div>
 						<NaoAchouLocal />
 					</Passo>
@@ -477,13 +495,16 @@ function NaoEncontrei({ onClick, indice }: { onClick: () => void; indice: number
 }
 
 /** Botão grande de andar ou sala: número em destaque para não haver engano de andar. */
-function BotaoLocal({ titulo, destaque, detalhe, lembrete, selecionado, indice, onClick }: {
-	titulo: string; destaque?: string; detalhe?: string; lembrete: boolean; selecionado: boolean; indice: number; onClick: () => void;
+function BotaoLocal({ titulo, destaque, detalhe, lembrete, selecionado, marcavel, desabilitado, indice, onClick }: {
+	titulo: string; destaque?: string; detalhe?: string; lembrete: boolean; selecionado: boolean;
+	/** Mostra uma caixa de marcar: o botão alterna em vez de avançar. */
+	marcavel?: boolean; desabilitado?: boolean; indice: number; onClick: () => void;
 }) {
 	return (
 		<button
 			type='button'
 			onClick={onClick}
+			disabled={desabilitado}
 			aria-pressed={selecionado}
 			style={{ animationDelay: `${Math.min(indice, 12) * 25}ms` }}
 			className={cn(
@@ -491,7 +512,13 @@ function BotaoLocal({ titulo, destaque, detalhe, lembrete, selecionado, indice, 
 				'animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-300',
 				'hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring',
 				selecionado && 'border-primary bg-primary/5 ring-2 ring-primary/30',
+				'disabled:pointer-events-none disabled:opacity-50',
 			)}>
+			{marcavel && (
+				<span aria-hidden className={cn('absolute right-2 top-2 grid size-5 place-items-center rounded-md border bg-background', selecionado && 'border-primary bg-primary text-primary-foreground')}>
+					{selecionado && <Check className='size-3.5' />}
+				</span>
+			)}
 			{lembrete && (
 				<span className='absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border bg-background px-2 text-[11px] font-medium text-primary'>
 					seu último chamado

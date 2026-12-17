@@ -167,6 +167,7 @@ model Sala {
 
   andarCadastrado Andar   @relation(fields: [andar], references: [numero], onUpdate: Cascade)
   ordens        Ordem[]
+  ordensVinculadas OrdemSala[]
 
   @@unique([andar, nome])
   @@map("salas")
@@ -182,6 +183,9 @@ model Ordem {
   sala              String
   sala_id           String?
   salaCadastrada    Sala?     @relation(fields: [sala_id], references: [id], onDelete: SetNull)
+  /// Todas as salas do chamado (uma ou mais, do mesmo andar). sala_id é a
+  /// principal (a primeira) e o texto de "sala" junta os nomes ("83B, 84").
+  salas             OrdemSala[]
   solicitante       Usuario   @relation(fields: [solicitante_id], references: [id], onDelete: Cascade)
   solicitante_id    String
   tratar_com        String?
@@ -359,4 +363,16 @@ model Material {
   servico     Servico @relation(fields: [servico_id], references: [id], onDelete: Cascade)
 
   @@map("materiais")
+}
+
+/// Salas de um chamado (chamado ↔ sala). A principal também fica em ordens.sala_id.
+model OrdemSala {
+  ordem_id  String
+  ordem     Ordem   @relation(fields: [ordem_id], references: [id], onDelete: Cascade)
+  sala_id   String
+  sala      Sala    @relation(fields: [sala_id], references: [id], onDelete: Cascade)
+
+  @@id([ordem_id, sala_id])
+  @@index([sala_id])
+  @@map("ordem_salas")
 }

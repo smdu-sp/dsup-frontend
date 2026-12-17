@@ -10,6 +10,7 @@ export async function resetDb() {
   await prisma.suspensao.deleteMany();
   await prisma.historicoTecnico.deleteMany();
   await prisma.servico.deleteMany();
+  await prisma.ordemSala.deleteMany();
   await prisma.ordem.deleteMany();
   await prisma.sala.deleteMany();
   await prisma.andar.deleteMany();

@@ -64,7 +64,7 @@ export const AJUDA = {
 		},
 		padronizar: {
 			titulo: 'Padronizar salas',
-			texto: 'Propostas para deixar as salas no padrão: nome em maiúsculas com número e letra juntos ("201-A" → "201A"), sala no andar que o número indica ("171A" → 17º andar, se ele estiver cadastrado) e salas repetidas unidas numa só. Confira, ajuste o andar ou o nome se precisar e aplique. Os chamados acompanham a sala, e o que havia antes fica na auditoria.',
+			texto: 'Propostas para deixar as salas no padrão: nome em maiúsculas com número e letra juntos ("201-A" → "201A"), sala no andar que o número indica ("171A" → 17º andar, se ele estiver cadastrado) e salas repetidas unidas numa só. Quando digitaram mais de uma sala no mesmo nome ("83B e 84"), a proposta separa as salas e liga os chamados a cada uma. Confira, ajuste o andar ou o nome se precisar e aplique. Os chamados acompanham a sala, e o que havia antes fica na auditoria.',
 		},
 		sugestoes: {
 			titulo: 'Sugestões dos chamados antigos',
@@ -141,7 +141,7 @@ export const AJUDA = {
 		},
 		sala: {
 			titulo: 'Sala',
-			texto: 'Aparecem só as salas do andar escolhido. Se a sala não estiver na lista, confira se o andar está certo (botão "Trocar andar").',
+			texto: 'Aparecem só as salas do andar escolhido. Se o serviço for em mais de uma sala do mesmo andar, marque todas e clique em "Continuar". Se a sala não estiver na lista, confira se o andar está certo (botão "Trocar andar").',
 		},
 		anexos: {
 			titulo: 'Fotos e documentos',

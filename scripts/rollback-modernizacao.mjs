@@ -4,6 +4,7 @@
 //   20261212090000_conversa_chamado   (mensagens)
 //   20261212100000_reclassificacao    (ordens.fora_catalogo)
 //   20261212110000_andares            (andares cadastrados, ligados às salas)
+//   20261217120000_varias_salas       (ordem_salas: chamado ligado a várias salas)
 //
 // Diferente de restaurar um dump (scripts/restore-db.sh), que apaga tudo o
 // que foi gravado depois do backup, este script mantém os chamados abertos e
@@ -30,7 +31,7 @@ import { PrismaClient } from '@prisma/client';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const MIGRATIONS = ['20261211120000_catalogo_servicos', '20261212090000_conversa_chamado', '20261212100000_reclassificacao', '20261212110000_andares'];
+const MIGRATIONS = ['20261211120000_catalogo_servicos', '20261212090000_conversa_chamado', '20261212100000_reclassificacao', '20261212110000_andares', '20261217120000_varias_salas'];
 
 // Tipos antigos (ids fixos da migration 20261124163000_tipo_chamado).
 const TIPO = { eletrica: 'a70d2a41-1cad-4c36-a57f-939173ba8796', hidraulica: '3fdaa178-8008-46a5-81ad-6f5e032fc640', outros: 'bc763368-7b28-48e7-b5ab-e4ba7ddf71ec' };
@@ -41,7 +42,7 @@ const TIPO_DA_CATEGORIA = {
 };
 
 // Ordem de remoção (dependentes primeiro) e, ao contrário, de restauração.
-const TABELAS_FILHAS = ['anexos', 'mensagens', 'historico_status', 'auditorias'];
+const TABELAS_FILHAS = ['ordem_salas', 'anexos', 'mensagens', 'historico_status', 'auditorias'];
 // Ordem de remoção (filhas antes); a restauração usa a ordem inversa.
 const TABELAS_CATALOGO = ['solicitacoes', 'subcategorias', 'categorias', 'salas', 'andares'];
 const COLUNAS_ORDENS = ['categoria_id', 'subcategoria_id', 'solicitacao_id', 'sala_id', 'frente', 'fora_catalogo'];
@@ -190,7 +191,7 @@ async function rollback() {
 
 	// Cada passo confere se ainda há o que fazer: se algo falhar no meio
 	// (MySQL não desfaz DDL), é só rodar o script de novo.
-	passo('Removendo tabelas de anexos, mensagens, histórico de status e auditoria');
+	passo('Removendo tabelas de salas dos chamados, anexos, mensagens, histórico de status e auditoria');
 	for (const t of TABELAS_FILHAS) if (await existeTabela(t)) await x(`DROP TABLE \`${t}\``);
 
 	passo('Removendo colunas novas de ordens e servicos');
@@ -261,8 +262,8 @@ async function restaurarBackup(arquivo) {
 
 	for (const s of dados.servicos ?? []) await x('UPDATE servicos SET protocolo_acionamento = ? WHERE id = ?', s.protocolo_acionamento, s.id);
 
-	passo('Mensagens, anexos, histórico de status e auditoria');
-	for (const t of ['mensagens', 'anexos', 'historico_status', 'auditorias']) {
+	passo('Salas de cada chamado, mensagens, anexos, histórico de status e auditoria');
+	for (const t of TABELAS_FILHAS) {
 		// INSERT IGNORE: o que já existir (ou apontar para algo que sumiu) é pulado.
 		const linhas = dados.tabelas[t] ?? [];
 		await inserir(t, linhas, false);

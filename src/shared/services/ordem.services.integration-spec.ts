@@ -13,7 +13,7 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
   let sala1904: Awaited<ReturnType<typeof prisma.sala.create>>;
 
   const dtoBase = () => ({
-    sala_id: sala801.id,
+    sala_ids: [sala801.id],
     tipo_id: seed.tipoChamado.id,
     observacoes: 'Tomada não funciona',
     telefone: '11999999999',
@@ -62,7 +62,7 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const outraCategoria = await prisma.categoria.create({ data: { nome: 'Hidráulica' } });
       return { categoria, subcategoria, solicitacao, outraCategoria };
     }
-    const local = () => ({ sala_id: sala1904.id, observacoes: '', telefone: '3113-1234' });
+    const local = () => ({ sala_ids: [sala1904.id], observacoes: '', telefone: '3113-1234' });
 
     it('deriva categoria/subcategoria/frente da solicitação, sem tipo legado', async () => {
       const c = await catalogo('CONDOMINIAL');
@@ -112,16 +112,39 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       const c = await catalogo();
       const sala = await prisma.sala.create({ data: { andar: 8, nome: 'Copa' } });
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
-      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala_id: sala.id, solicitacao_id: c.solicitacao.id });
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala_ids: [sala.id], solicitacao_id: c.solicitacao.id });
       const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (r as ordemServices.IOrdem).id } });
       expect(gravada).toMatchObject({ sala_id: sala.id, andar: 8, sala: 'Copa' });
+      expect(await prisma.ordemSala.findMany({ where: { ordem_id: gravada.id } })).toEqual([{ ordem_id: gravada.id, sala_id: sala.id }]);
+    });
+
+    it('várias salas do mesmo andar: liga a todas, a primeira é a principal', async () => {
+      const c = await catalogo();
+      const s83b = await prisma.sala.create({ data: { andar: 8, nome: '83B' } });
+      const s84 = await prisma.sala.create({ data: { andar: 8, nome: '84' } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const r = await ordemServices.criar({ unidade_id: seed.unidade.id, ...local(), sala_ids: [s84.id, sala801.id, s83b.id, s84.id], solicitacao_id: c.solicitacao.id });
+      const gravada = await prisma.ordem.findUniqueOrThrow({ where: { id: (r as ordemServices.IOrdem).id }, include: { salas: true } });
+      expect(gravada).toMatchObject({ sala_id: s84.id, andar: 8, sala: '84, 83B, 801' });
+      expect(gravada.salas.map((l) => l.sala_id).sort()).toEqual([s83b.id, s84.id, sala801.id].sort());
+    });
+
+    it('recusa salas de andares diferentes e mais de 10 salas', async () => {
+      const c = await catalogo();
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      const dto = { unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id };
+      const andares = await ordemServices.criar({ ...dto, sala_ids: [sala801.id, sala1904.id] });
+      expect('error' in andares && andares.error).toMatch(/mesmo andar/);
+      const muitas = await ordemServices.criar({ ...dto, sala_ids: Array.from({ length: 11 }, (_, i) => `x${i}`) });
+      expect('error' in muitas && muitas.error).toMatch(/no máximo 10/);
+      expect(await prisma.ordem.count()).toBe(0);
     });
 
     it('exige sala cadastrada, ativa e de andar ativo', async () => {
       const c = await catalogo();
       mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
       const dto = { unidade_id: seed.unidade.id, ...local(), solicitacao_id: c.solicitacao.id };
-      const semSala = await ordemServices.criar({ ...dto, sala_id: '' });
+      const semSala = await ordemServices.criar({ ...dto, sala_ids: [] });
       expect('error' in semSala && semSala.error).toMatch(/andar e a sala/);
       await prisma.andar.update({ where: { numero: 19 }, data: { status: false } });
       const andarInativo = await ordemServices.criar(dto);

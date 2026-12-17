@@ -10,7 +10,7 @@ ainda não está ativo no servidor.
 
 ## O que muda no banco
 
-Três migrations, que só acrescentam:
+Cinco migrations, que só acrescentam:
 
 | Migration | O que faz |
 |---|---|
@@ -18,6 +18,7 @@ Três migrations, que só acrescentam:
 | `20261212090000_conversa_chamado` | mensagens do chamado |
 | `20261212100000_reclassificacao` | `ordens.fora_catalogo` |
 | `20261212110000_andares` | andares cadastrados (os já usados entram automaticamente); toda sala passa a ficar num andar cadastrado |
+| `20261217120000_varias_salas` | `ordem_salas`: um chamado pode ficar ligado a mais de uma sala do mesmo andar; os chamados que já tinham sala entram com ela. A primeira sala continua em `ordens.sala_id` (e o texto em `ordens.sala` traz todas, "83B, 84") |
 
 Os chamados novos abertos pelo catálogo não têm tipo antigo (`tipo_id` nulo).
 A versão anterior exige tipo, então **não dá para só voltar o código**: o banco
@@ -69,9 +70,9 @@ O script mostra antes o que vai fazer e pede que você digite `confirmo`. Depois
 
 1. faz backup completo do banco (`backups/*.sql.gz`);
 2. para a aplicação (`pm2 stop dsup`);
-3. desfaz as três migrations (`scripts/rollback-modernizacao.mjs`):
+3. desfaz as migrations da modernização (`scripts/rollback-modernizacao.mjs`):
    - salva em `backups/rollback-modernizacao_<data>.json` tudo o que só existe
-     na versão nova: catálogo, andares, salas, mensagens, anexos, histórico de status,
+     na versão nova: catálogo, andares, salas, salas de cada chamado, mensagens, anexos, histórico de status,
      auditoria e a classificação dos chamados;
    - dá aos chamados abertos pelo catálogo o tipo antigo correspondente
      (Manutenção Elétrica → Elétrica, Manutenção Hidráulica → Hidráulica, o resto

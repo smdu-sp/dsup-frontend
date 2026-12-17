@@ -12,6 +12,7 @@ import { IUnidade } from "./unidade.services";
 import { IUsuario } from "./usuario.services";
 import { IServico } from "./servico.services";
 import { ITipoChamado } from "./tipoChamado.services";
+import { textoDoLocal } from "@/lib/sala-padrao";
 
 export interface IOrdem {
     id: string;
@@ -174,8 +175,11 @@ async function buscarPorId(id: string): Promise<IOrdem> {
 
 export interface INovaOrdem {
     unidade_id: string;
-    /** Sala do cadastro (obrigatória): andar e nome em texto são copiados dela. */
-    sala_id: string;
+    /**
+     * Salas do cadastro (uma ou mais, do mesmo andar). A primeira é a principal
+     * (ordens.sala_id); o andar e os nomes em texto são copiados delas.
+     */
+    sala_ids: string[];
     categoria_id?: string | null;
     subcategoria_id?: string | null;
     /** Nulo = "Não encontrei": vai para a triagem/reclassificação. */
@@ -208,12 +212,16 @@ async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> 
 
         // Andar e sala vêm sempre do cadastro; as colunas em texto continuam
         // preenchidas para a tela antiga e os relatórios.
-        if (!ordemDto.sala_id) throw new ErroDeNegocio('Escolha o andar e a sala.');
-        const cadastrada = await prisma.sala.findUnique({ where: { id: ordemDto.sala_id }, include: { andarCadastrado: true } });
-        if (!cadastrada || !cadastrada.status || !cadastrada.andarCadastrado.status) {
-            throw new ErroDeNegocio('A sala escolhida não está mais disponível. Escolha outra.');
+        const salaIds = [...new Set(ordemDto.sala_ids ?? [])];
+        if (salaIds.length === 0) throw new ErroDeNegocio('Escolha o andar e a sala.');
+        if (salaIds.length > 10) throw new ErroDeNegocio('Escolha no máximo 10 salas.');
+        const cadastradas = await prisma.sala.findMany({ where: { id: { in: salaIds } }, include: { andarCadastrado: true } });
+        if (cadastradas.length !== salaIds.length || cadastradas.some((c) => !c.status || !c.andarCadastrado.status)) {
+            throw new ErroDeNegocio(salaIds.length > 1 ? 'Alguma sala escolhida não está mais disponível. Escolha de novo.' : 'A sala escolhida não está mais disponível. Escolha outra.');
         }
-        const { andar, nome: sala, id: sala_id } = cadastrada;
+        if (new Set(cadastradas.map((c) => c.andar)).size > 1) throw new ErroDeNegocio('As salas de um chamado precisam ser do mesmo andar.');
+        const local = textoDoLocal(cadastradas, salaIds[0])!;
+        const { andar, sala, principalId: sala_id } = local;
 
         const id = await geraId();
         const novaOrdem = await prisma.$transaction(async (tx) => {
@@ -225,6 +233,7 @@ async function criar(ordemDto: INovaOrdem): Promise<IOrdem | { error: string }> 
                 andar,
                 sala,
                 sala_id,
+                salas: { create: salaIds.map((s) => ({ sala_id: s })) },
                 tipo_id: ordemDto.tipo_id || null,
                 ...classificacao,
                 observacoes,

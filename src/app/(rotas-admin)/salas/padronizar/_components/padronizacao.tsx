@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { SectionCard } from '@/components/page-shell';
 import { rotuloAndar } from '@/lib/andar';
-import { padronizaNomeSala } from '@/lib/sala-padrao';
+import { padronizaNomeSala, separaSalas } from '@/lib/sala-padrao';
 import { cn } from '@/lib/utils';
 import * as salasServices from '@/shared/services/sala.services';
 import type { IPropostaPadronizacao, MotivoPadronizacao } from '@/shared/services/sala.services';
@@ -23,6 +23,7 @@ import type { IPropostaPadronizacao, MotivoPadronizacao } from '@/shared/service
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 const MOTIVOS: Record<MotivoPadronizacao, string> = {
+	varias: 'Mais de uma sala no nome',
 	repetida: 'Repetida',
 	andar: 'Andar pelo número',
 	nome: 'Nome fora do padrão',
@@ -30,6 +31,9 @@ const MOTIVOS: Record<MotivoPadronizacao, string> = {
 };
 
 type Filtro = 'todas' | MotivoPadronizacao;
+
+/** Numa proposta "varias", o campo traz as salas separadas por vírgula. */
+const partesDe = (nome: string) => separaSalas(nome) ?? nome.split(',').map(padronizaNomeSala).filter(Boolean);
 
 interface Escolha { marcada: boolean; andar: string; nome: string }
 
@@ -48,7 +52,7 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 	const muda = (p: IPropostaPadronizacao, parcial: Partial<Escolha>) => setEscolhas((e) => ({ ...e, [idDe(p)]: { ...escolha(p), ...parcial } }));
 
 	const contagem = useMemo(() => {
-		const c: Record<Filtro, number> = { todas: propostas.length, repetida: 0, andar: 0, nome: 0, texto: 0 };
+		const c: Record<Filtro, number> = { todas: propostas.length, varias: 0, repetida: 0, andar: 0, nome: 0, texto: 0 };
 		for (const p of propostas) for (const m of p.motivos) c[m]++;
 		return c;
 	}, [propostas]);
@@ -56,6 +60,7 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 	const marcadas = propostas.filter((p) => escolha(p).marcada && escolha(p).nome.trim());
 	const resumo = {
 		unidas: marcadas.reduce((t, p) => t + p.salas.length - 1, 0),
+		separadas: marcadas.filter((p) => p.motivos.includes('varias')).length,
 		chamados: marcadas.reduce((t, p) => t + p.salas.reduce((s, x) => s + x.totalChamados, 0), 0),
 	};
 
@@ -73,21 +78,32 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 			const fila = [...marcadas];
 			const erros: string[] = [];
 			let unidas = 0;
+			let separadas = 0;
 			let chamados = 0;
 			setProgresso({ feitas: 0, total: fila.length });
 			for (const [i, p] of fila.entries()) {
 				const e = escolha(p);
 				// Uma transação por proposta: um erro não desfaz as outras.
-				const r = await salasServices.unificar({ salaIds: p.salas.map((s) => s.id), andar: Number(e.andar), nome: e.nome });
+				const r = p.motivos.includes('varias')
+					? await salasServices.separar({ salaId: p.salas[0].id, andar: Number(e.andar), nomes: partesDe(e.nome) })
+					: await salasServices.unificar({ salaIds: p.salas.map((s) => s.id), andar: Number(e.andar), nome: e.nome });
 				if (r.ok) {
-					unidas += r.data.salasUnidas;
+					if ('salasUnidas' in r.data) unidas += r.data.salasUnidas;
+					else separadas++;
 					chamados += r.data.chamadosAtualizados;
-				} else erros.push(`${padronizaNomeSala(e.nome)} (${rotuloAndar(Number(e.andar))}): ${r.error}`);
+				} else erros.push(`${p.motivos.includes('varias') ? partesDe(e.nome).join(', ') : padronizaNomeSala(e.nome)} (${rotuloAndar(Number(e.andar))}): ${r.error}`);
 				setProgresso({ feitas: i + 1, total: fila.length });
 			}
 			setProgresso(null);
 			const feitas = fila.length - erros.length;
-			if (feitas) toast.success(`${plural(feitas, 'proposta aplicada', 'propostas aplicadas')}: ${plural(unidas, 'sala unida', 'salas unidas')}, ${plural(chamados, 'chamado atualizado', 'chamados atualizados')}.`);
+			if (feitas) {
+				const partes = [
+					separadas && plural(separadas, 'sala separada', 'salas separadas'),
+					unidas && plural(unidas, 'sala unida', 'salas unidas'),
+					plural(chamados, 'chamado atualizado', 'chamados atualizados'),
+				].filter(Boolean);
+				toast.success(`${plural(feitas, 'proposta aplicada', 'propostas aplicadas')}: ${partes.join(', ')}.`);
+			}
 			if (erros.length) toast.error(`Não foi possível aplicar ${plural(erros.length, 'proposta', 'propostas')}`, { description: erros.slice(0, 5).join(' · '), duration: 15000 });
 			router.refresh();
 		});
@@ -110,7 +126,7 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 			<SectionCard>
 				<div className='flex flex-wrap items-center justify-between gap-3'>
 					<div className='flex flex-wrap gap-1.5' role='group' aria-label='Filtrar propostas'>
-						{(['todas', 'repetida', 'andar', 'nome', 'texto'] as Filtro[]).filter((f) => f === 'todas' || contagem[f] > 0).map((f) => (
+						{(['todas', 'varias', 'repetida', 'andar', 'nome', 'texto'] as Filtro[]).filter((f) => f === 'todas' || contagem[f] > 0).map((f) => (
 							<Button key={f} size='sm' variant={filtro === f ? 'default' : 'outline'} aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
 								{f === 'todas' ? 'Todas' : MOTIVOS[f]} <span className='tabular-nums opacity-70'>{contagem[f]}</span>
 							</Button>
@@ -126,14 +142,15 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 					</div>
 				</div>
 				<p className='mt-3 text-xs text-muted-foreground'>
-					Confira cada linha: dá para mudar o andar e o nome antes de aplicar, ou desmarcar. Os chamados das salas unidas passam para a sala que fica, e o andar e a sala escritos neles são atualizados.
+					Confira cada linha: dá para mudar o andar e o nome antes de aplicar, ou desmarcar. Os chamados das salas unidas passam para a sala que fica, e o andar e a sala escritos neles são atualizados. Quando o nome tem mais de uma sala (ex.: “83B e 84”), ela é separada e os chamados ficam ligados a todas — separe os nomes por vírgula.
 				</p>
 			</SectionCard>
 
 			<ul className='flex flex-col gap-2'>
 				{visiveis.map((p) => {
 					const e = escolha(p);
-					const previa = padronizaNomeSala(e.nome);
+					const varias = p.motivos.includes('varias');
+					const previa = varias ? partesDe(e.nome).join(', ') : padronizaNomeSala(e.nome);
 					const total = p.salas.reduce((t, s) => t + s.totalChamados, 0);
 					return (
 						<li key={idDe(p)} className={cn('rounded-xl border bg-card p-3 shadow-xs transition sm:p-4', !e.marcada && 'opacity-60')}>
@@ -170,10 +187,13 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 										value={e.nome}
 										onChange={(ev) => muda(p, { nome: ev.target.value })}
 										className='w-44 font-medium uppercase'
-										aria-label='Nome final da sala'
+										aria-label={varias ? 'Salas, separadas por vírgula' : 'Nome final da sala'}
+										title={varias ? 'Salas, separadas por vírgula' : undefined}
 									/>
 									<span className='w-24 text-xs text-muted-foreground'>
-										{previa !== e.nome.trim() && previa ? <>fica <strong className='text-foreground'>{previa}</strong></> : plural(total, 'chamado', 'chamados')}
+										{varias
+											? <>vira {plural(partesDe(e.nome).length, 'sala', 'salas')}{previa !== e.nome.trim() && <>: <strong className='text-foreground'>{previa}</strong></>}</>
+											: previa !== e.nome.trim() && previa ? <>fica <strong className='text-foreground'>{previa}</strong></> : plural(total, 'chamado', 'chamados')}
 									</span>
 								</div>
 							</div>
@@ -187,6 +207,7 @@ export function Padronizacao({ propostas, andares }: { propostas: IPropostaPadro
 					<AlertDialogHeader>
 						<AlertDialogTitle>Aplicar {plural(marcadas.length, 'proposta', 'propostas')}?</AlertDialogTitle>
 						<AlertDialogDescription>
+							{resumo.separadas > 0 && <>{plural(resumo.separadas, 'sala com mais de uma no nome vai ser separada', 'salas com mais de uma no nome vão ser separadas')}; os chamados ficam ligados a cada uma. </>}
 							{resumo.unidas > 0 && <>{plural(resumo.unidas, 'sala repetida vai ser unida', 'salas repetidas vão ser unidas')} (e apagada{resumo.unidas > 1 ? 's' : ''}). </>}
 							Até {plural(resumo.chamados, 'chamado pode', 'chamados podem')} ter o andar e a sala atualizados. O que havia antes fica registrado na auditoria.
 						</AlertDialogDescription>
