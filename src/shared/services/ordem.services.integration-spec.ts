@@ -234,6 +234,52 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
       expect(usr.total).toBe(0);
     });
 
+    it('filtros de técnico, período, andar/sala, prioridade e situação', async () => {
+      const DIA = 86_400_000;
+      const agora = Date.now();
+      const base = { unidade_id: seed.unidade.id, solicitante_id: seed.usr.id, telefone: '1', observacoes: 'x', tipo_id: seed.tipoChamado.id };
+      const s83b = await prisma.sala.create({ data: { andar: 8, nome: '83B' } });
+      const s84 = await prisma.sala.create({ data: { andar: 8, nome: '84' } });
+      // F-1: antigo (40 dias), em andamento com o tec, suspenso, prioridade urgente, salas 83B e 84.
+      await prisma.ordem.create({ data: { ...base, id: 'F-1', andar: 8, sala: '83B, 84', sala_id: s83b.id, status: 2, prioridade: 4,
+        data_solicitacao: new Date(agora - 40 * DIA), salas: { create: [{ sala_id: s83b.id }, { sala_id: s84.id }] } } });
+      await prisma.servico.create({ data: { ordem_id: 'F-1', tecnico_id: seed.tec.id, status: 5 } });
+      // F-2: recente, aberto, sem técnico, prioridade alta, sala 84.
+      await prisma.ordem.create({ data: { ...base, id: 'F-2', andar: 8, sala: '84', sala_id: s84.id, prioridade: 3, salas: { create: { sala_id: s84.id } } } });
+      // F-3: aguardando avaliação, serviço terminado há 10 dias.
+      await prisma.ordem.create({ data: { ...base, id: 'F-3', andar: 19, sala: '1904', status: 3, data_solicitacao: new Date(agora - 12 * DIA) } });
+      await prisma.servico.create({ data: { ordem_id: 'F-3', tecnico_id: seed.tec2.id, status: 2, data_fim: new Date(agora - 10 * DIA) } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      const ids = async (extras: ordemServices.IFiltrosExtras, status = 0) =>
+        (await ordemServices.buscarTudo(status, 1, 50, '', '', 0, '', '', extras)).data?.map((o) => o.id).filter((id) => id.startsWith('F-')).sort() ?? [];
+
+      expect(await ids({ tecnico: seed.tec.id })).toEqual(['F-1']);
+      expect(await ids({ tecnico: 'nenhum' })).toEqual(['F-2']);
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec2);
+      expect(await ids({ tecnico: 'eu' })).toEqual(['F-3']);
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+
+      expect(await ids({ periodo: '7d' })).toEqual(['F-2']);
+      expect(await ids({ periodo: '30d' })).toEqual(['F-2', 'F-3']);
+      const dia = (d: number) => new Date(agora - d * DIA - 3 * 3_600_000).toISOString().slice(0, 10);
+      expect(await ids({ periodo: 'personalizado', de: dia(45), ate: dia(11) })).toEqual(['F-1', 'F-3']);
+      expect(await ids({ periodo: 'invalido' })).toEqual(['F-1', 'F-2', 'F-3']);
+
+      expect(await ids({ andar: 8 })).toEqual(['F-1', 'F-2']);
+      expect(await ids({ andar: 8, sala_id: s83b.id })).toEqual(['F-1']);
+      expect(await ids({ sala_id: s84.id })).toEqual(['F-1', 'F-2']);
+
+      expect(await ids({ prioridade: 'alta' })).toEqual(['F-1', 'F-2']);
+      expect(await ids({ prioridade: '3' })).toEqual(['F-2']);
+
+      expect(await ids({ situacao: 'parado' })).toEqual(['F-1']);
+      expect(await ids({ situacao: 'suspenso' })).toEqual(['F-1']);
+      expect(await ids({ situacao: 'sem_avaliacao' })).toEqual(['F-3']);
+      expect(await ids({ situacao: 'sem_classificacao' })).toEqual(['F-1', 'F-2', 'F-3']);
+      // Combinados e com a aba de status.
+      expect(await ids({ andar: 8, prioridade: 'alta' }, 1)).toEqual(['F-2']);
+    });
+
     it('fix: status NaN não quebra mais buscarTudo', async () => {
       mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
       const resposta = await ordemServices.buscarTudo(NaN, 1, 10, '', '', 0, '', '');

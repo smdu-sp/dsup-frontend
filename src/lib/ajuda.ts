@@ -151,7 +151,7 @@ export const AJUDA = {
 	chamados: {
 		lista: {
 			titulo: 'Chamados',
-			texto: 'Os chamados que você pode ver: os seus e os da sua unidade (a equipe técnica vê todos). Clique numa linha para abrir. As abas filtram pela situação; a busca procura pelo número ou por um trecho da descrição.',
+			texto: 'Os chamados que você pode ver: os seus e os da sua unidade (a equipe técnica vê todos). Clique numa linha para abrir. As abas filtram pela situação; a busca procura pelo número ou por um trecho da descrição. Dá para filtrar também por período de abertura e, em "Mais filtros", por andar e sala (acha também os chamados com várias salas). A equipe filtra ainda por técnico ("Sem técnico" = na fila sem ninguém atuando), prioridade e situação: parados há mais de 30 dias, suspensos, aguardando avaliação há mais de 7 dias e sem classificação. Os filtros ficam no endereço da página: dá para salvar ou mandar o link.',
 		},
 		atendimento: {
 			titulo: 'Atendimento',

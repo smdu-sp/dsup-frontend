@@ -13,6 +13,10 @@ import { IUsuario } from "./usuario.services";
 import { IServico } from "./servico.services";
 import { ITipoChamado } from "./tipoChamado.services";
 import { textoDoLocal } from "@/lib/sala-padrao";
+import {
+    DIAS_PARADO, DIAS_SEM_AVALIACAO, TECNICO_EU, TECNICO_NENHUM, intervaloDoPeriodo,
+    periodoValido, prioridadeValida, situacaoValida,
+} from "@/lib/filtro-chamados";
 
 export interface IOrdem {
     id: string;
@@ -71,14 +75,75 @@ async function geraId(): Promise<string> {
 // fetch original — na prática já podiam devolver undefined/objeto de erro em
 // erro (o .then() do fetch só não deixava o TypeScript enxergar isso através
 // do JSON.parse).
+export interface IFiltrosExtras {
+    /** 'nenhuma' = sem categoria. */
+    categoria_id?: string;
+    /** Número ou trecho da descrição. */
+    busca?: string;
+    /** Id do técnico, 'eu' (quem está logado) ou 'nenhum' (na fila sem técnico atuando). */
+    tecnico?: string;
+    /** Abertura: '7d' | '30d' | '90d' | 'ano' | 'personalizado' (com de/até, AAAA-MM-DD). */
+    periodo?: string;
+    de?: string;
+    ate?: string;
+    andar?: number | null;
+    /** Sala cadastrada: acha também os chamados com várias salas. */
+    sala_id?: string;
+    /** '1'…'4' ou 'alta' (alta ou urgente). */
+    prioridade?: string;
+    /** 'parado' | 'suspenso' | 'sem_avaliacao' | 'sem_classificacao' (os recortes do painel). */
+    situacao?: string;
+}
+
+const DIA_MS = 86_400_000;
+/** Técnico atuando: serviço não encerrado, em execução (1) ou suspenso (5) — como no painel. */
+const ATUANDO: Prisma.ServicoWhereInput = { data_fim: null, status: { in: [1, 5] } };
+
+function filtrosExtras(f: IFiltrosExtras, usuarioId: string, agora = new Date()): Prisma.OrdemWhereInput[] {
+    const e: Prisma.OrdemWhereInput[] = [];
+    const busca = f.busca?.trim();
+    if (busca) e.push({ OR: [{ id: { contains: busca } }, { observacoes: { contains: busca } }] });
+
+    if (f.tecnico === TECNICO_NENHUM) e.push({ status: { in: [1, 2] }, servicos: { none: ATUANDO } });
+    else if (f.tecnico) e.push({ servicos: { some: { tecnico_id: f.tecnico === TECNICO_EU ? usuarioId : f.tecnico } } });
+
+    const periodo = intervaloDoPeriodo(periodoValido(f.periodo), f.de ?? '', f.ate ?? '', agora);
+    if (periodo.inicio || periodo.fim) e.push({ data_solicitacao: { ...(periodo.inicio && { gte: periodo.inicio }), ...(periodo.fim && { lt: periodo.fim }) } });
+
+    if (f.sala_id) e.push({ salas: { some: { sala_id: f.sala_id } } });
+    else if (Number.isInteger(f.andar)) e.push({ andar: f.andar as number });
+
+    const prioridade = prioridadeValida(f.prioridade);
+    if (prioridade === 'alta') e.push({ prioridade: { gte: 3 } });
+    else if (prioridade) e.push({ prioridade: Number(prioridade) });
+
+    switch (situacaoValida(f.situacao)) {
+        case 'parado':
+            e.push({ status: { in: [1, 2] }, data_solicitacao: { lt: new Date(agora.getTime() - DIAS_PARADO * DIA_MS) } });
+            break;
+        case 'suspenso':
+            e.push({ status: 2, servicos: { some: { status: 5, data_fim: null } } });
+            break;
+        case 'sem_avaliacao': {
+            const limite = new Date(agora.getTime() - DIAS_SEM_AVALIACAO * DIA_MS);
+            e.push({ status: 3, data_solicitacao: { lt: limite }, servicos: { none: { data_fim: { gte: limite } } } });
+            break;
+        }
+        case 'sem_classificacao':
+            e.push(PENDENTE);
+            break;
+    }
+    return e;
+}
+
 async function buscarTudo(status: number = 1, pagina: number = 1, limite: number = 10,
     unidade_id: string = '',
     solicitante_id: string = '',
     andar: number = 0,
     sala: string = '',
     tipo_id: string = '',
-    /** Filtros da lista nova: categoria ('nenhuma' = sem categoria) e busca por número ou descrição. */
-    extras: { categoria_id?: string; busca?: string } = {},
+    /** Filtros da lista nova (ver IFiltrosExtras). */
+    extras: IFiltrosExtras = {},
 ): Promise<IPaginadoOrdem> {
     const usuario = await getUsuarioAtual();
     try {
@@ -97,9 +162,7 @@ async function buscarTudo(status: number = 1, pagina: number = 1, limite: number
             ...(andar !== 0 && { sala }),
             ...(tipo_id !== '' && { tipo_id }),
             ...(extras.categoria_id && { categoria_id: extras.categoria_id === 'nenhuma' ? null : extras.categoria_id }),
-            ...(extras.busca?.trim() && {
-                AND: [{ OR: [{ id: { contains: extras.busca.trim() } }, { observacoes: { contains: extras.busca.trim() } }] }],
-            }),
+            AND: filtrosExtras(extras, usuario.id),
             ...(usuario.permissao === 'USR' && {
                 // usuario.unidade_id pode ser null (usuário sem unidade); o
                 // Nest original (com strictNullChecks desligado) deixava

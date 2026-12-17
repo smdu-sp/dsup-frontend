@@ -4,6 +4,7 @@ import { PageHeader, PageShell } from '@/components/page-shell';
 import { Ajuda } from '@/components/ajuda';
 import { Button } from '@/components/ui/button';
 import { AJUDA } from '@/lib/ajuda';
+import { dataValida, periodoValido, prioridadeValida, situacaoValida } from '@/lib/filtro-chamados';
 import { ehTecnico } from '@/shared/lib/permissao';
 import { prisma } from '@/shared/lib/prisma';
 import * as ordemServices from '@/shared/services/ordem.services';
@@ -13,7 +14,11 @@ import { ListaChamados, type FiltroChamados } from './_components/lista-chamados
 
 export const metadata = { title: 'Chamados | DSUP Chamados' };
 
-type Params = Partial<Record<'status' | 'pagina' | 'limite' | 'unidade_id' | 'solicitante_id' | 'tipo_id' | 'categoria' | 'busca', string>>;
+type Params = Partial<Record<
+	| 'status' | 'pagina' | 'limite' | 'unidade_id' | 'solicitante_id' | 'tipo_id' | 'categoria' | 'busca'
+	| 'tecnico' | 'periodo' | 'de' | 'ate' | 'andar' | 'sala_id' | 'prioridade' | 'situacao',
+	string
+>>;
 
 export default async function ChamadosPage({ searchParams }: { searchParams: Promise<Params> }) {
 	const sp = await searchParams;
@@ -28,16 +33,34 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 		tipo_id: sp.tipo_id ?? '',
 		categoria: sp.categoria ?? '',
 		busca: (sp.busca ?? '').slice(0, 100),
+		tecnico: equipe ? (sp.tecnico ?? '') : '',
+		periodo: periodoValido(sp.periodo),
+		de: dataValida(sp.de),
+		ate: dataValida(sp.ate),
+		andar: /^-?\d{1,3}$/.test(sp.andar ?? '') ? String(Number(sp.andar)) : '',
+		sala_id: sp.sala_id ?? '',
+		prioridade: equipe ? prioridadeValida(sp.prioridade) : '',
+		situacao: equipe ? situacaoValida(sp.situacao) : '',
 	};
-	const [pagina, categorias, tipos, unidades, usuarios] = await Promise.all([
+	const [pagina, categorias, tipos, unidades, usuarios, andares, salas] = await Promise.all([
 		ordemServices.buscarTudo(filtro.status, filtro.pagina, filtro.limite, filtro.unidade_id, filtro.solicitante_id, 0, '', filtro.tipo_id, {
 			categoria_id: filtro.categoria,
 			busca: filtro.busca,
+			tecnico: filtro.tecnico,
+			periodo: filtro.periodo,
+			de: filtro.de,
+			ate: filtro.ate,
+			andar: filtro.andar ? Number(filtro.andar) : null,
+			sala_id: filtro.sala_id,
+			prioridade: filtro.prioridade,
+			situacao: filtro.situacao,
 		}),
 		prisma.categoria.findMany({ orderBy: [{ ordem: 'asc' }, { nome: 'asc' }], select: { id: true, nome: true } }),
 		prisma.tipoChamado.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
 		equipe ? unidadeServices.listaCompleta() : Promise.resolve([]),
 		equipe ? usuarioServices.listaCompleta() : Promise.resolve([]),
+		prisma.andar.findMany({ orderBy: { numero: 'asc' }, select: { numero: true } }),
+		prisma.sala.findMany({ orderBy: [{ andar: 'asc' }, { nome: 'asc' }], select: { id: true, andar: true, nome: true } }),
 	]);
 
 	return (
@@ -74,6 +97,11 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 					unidades: unidades.map((u) => ({ valor: u.id, rotulo: u.sigla, detalhe: u.nome })),
 					solicitantes: usuarios.map((u) => ({ valor: u.id, rotulo: u.nome, detalhe: u.login })),
 					tecnicos: usuarios.filter((u) => ehTecnico(u) && u.status === 1).map((u) => ({ id: u.id, nome: u.nome })),
+					tecnicosFiltro: usuarios
+						.filter((u) => ehTecnico(u))
+						.map((u) => ({ valor: u.id, rotulo: u.nome, detalhe: u.status === 1 ? u.login : `${u.login} · inativo` })),
+					andares: andares.map((a) => a.numero),
+					salas,
 				}}
 			/>
 		</PageShell>
