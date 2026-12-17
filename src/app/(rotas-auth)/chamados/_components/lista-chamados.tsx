@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, CalendarRange, DoorOpen, HardHat, Inbox, Loader2, Search, SlidersHorizontal, User, UserPlus, X } from 'lucide-react';
+import { Building2, CalendarRange, DoorOpen, HardHat, Inbox, List, Loader2, Rows3, Search, SlidersHorizontal, User, UserPlus, X } from 'lucide-react';
 import { DialogoAtribuir, type TecnicoOpcao } from '@/components/chamado/dialogo-atribuir';
 import { Combobox, type OpcaoCombobox } from '@/components/combobox';
 import { Paginacao } from '@/components/lista/paginacao';
@@ -14,6 +14,9 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { temConsentimento } from '@/lib/privacidade/consentimento';
+import { COOKIE_VISAO, UM_ANO_SEGUNDOS, type VisaoLista } from '@/lib/preferencias-chamados';
 import { rotuloAndar } from '@/lib/andar';
 import { PERIODOS, PRIORIDADES_FILTRO, SITUACOES, TECNICO_EU, TECNICO_NENHUM } from '@/lib/filtro-chamados';
 import { PRIORIDADES, STATUS_CHAMADO, dataHora, nomeCurto, tomDoTipo } from '@/lib/chamado';
@@ -59,11 +62,16 @@ export interface LinhaChamado {
 
 const TODAS = '__todas__';
 
-export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
+
+/** O que foi pedido, no nível mais específico que o chamado tem. */
+const tituloDe = (o: LinhaChamado) => o.classificacao.at(-1) ?? o.tipo?.nome ?? (o.observacoes || 'Sem classificação');
+
+export function ListaChamados({ ordens, total, filtro, perfil, opcoes, visao = 'detalhada' }: {
 	ordens: LinhaChamado[];
 	total: number;
 	filtro: FiltroChamados;
 	perfil: { equipe: boolean; atribui: boolean; tecnico: boolean };
+	visao?: VisaoLista;
 	opcoes: {
 		categorias: { id: string; nome: string }[];
 		tipos: { id: string; nome: string }[];
@@ -84,9 +92,10 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
 	const ativosExtras = EXTRAS.filter((k) => filtro[k] && (perfil.equipe || !['unidade_id', 'solicitante_id', 'prioridade', 'situacao'].includes(k))).length;
 	const [maisFiltros, setMaisFiltros] = useState(ativosExtras > 0);
 
-	const aplicar = (mudanca: Partial<FiltroChamados>) => {
+	const aplicar = (mudanca: Partial<FiltroChamados>, novaVisao: VisaoLista = visao) => {
 		const f = { ...filtro, pagina: 1, ...mudanca };
 		const q = new URLSearchParams();
+		if (novaVisao === 'simples') q.set('visao', 'simples');
 		if (f.status) q.set('status', String(f.status));
 		if (f.busca) q.set('busca', f.busca);
 		if (f.categoria) q.set('categoria', f.categoria);
@@ -101,6 +110,13 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
 		if (f.pagina > 1) q.set('pagina', String(f.pagina));
 		if (f.limite !== 25) q.set('limite', String(f.limite));
 		iniciar(() => router.replace(q.size ? `${pathname}?${q}` : pathname, { scroll: false }));
+	};
+
+	const mudarVisao = (v: string) => {
+		if (v !== 'detalhada' && v !== 'simples') return;
+		if (temConsentimento('funcional')) document.cookie = `${COOKIE_VISAO}=${v}; path=/; max-age=${UM_ANO_SEGUNDOS}; samesite=lax`;
+		// Sem o cookie (consentimento recusado), a visão fica na URL.
+		aplicar({ pagina: filtro.pagina }, v);
 	};
 
 	const buscarTermo = useEffectEvent((b: string) => aplicar({ busca: b }));
@@ -121,14 +137,24 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
 
 	return (
 		<Card className='gap-0 px-4 py-4 sm:px-5'>
-			<Tabs value={String(filtro.status)} onValueChange={(v) => aplicar({ status: Number(v) })} className='mb-3'>
-				<TabsList className='h-auto flex-wrap'>
-					<TabsTrigger value='0'>Todos</TabsTrigger>
-					{Object.entries(STATUS_CHAMADO).map(([k, s]) => (
-						<TabsTrigger key={k} value={k}>{s.rotulo}</TabsTrigger>
-					))}
-				</TabsList>
-			</Tabs>
+			<div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
+				<Tabs value={String(filtro.status)} onValueChange={(v) => aplicar({ status: Number(v) })}>
+					<TabsList className='h-auto flex-wrap'>
+						<TabsTrigger value='0'>Todos</TabsTrigger>
+						{Object.entries(STATUS_CHAMADO).map(([k, s]) => (
+							<TabsTrigger key={k} value={k}>{s.rotulo}</TabsTrigger>
+						))}
+					</TabsList>
+				</Tabs>
+				<ToggleGroup type='single' variant='outline' size='sm' value={visao} onValueChange={mudarVisao} aria-label='Visão da lista'>
+					<ToggleGroupItem value='detalhada' aria-label='Visão detalhada' title='Visão detalhada' className='px-2.5'>
+						<Rows3 /> <span className='max-sm:sr-only'>Detalhada</span>
+					</ToggleGroupItem>
+					<ToggleGroupItem value='simples' aria-label='Visão simplificada' title='Visão simplificada' className='px-2.5'>
+						<List /> <span className='max-sm:sr-only'>Simplificada</span>
+					</ToggleGroupItem>
+				</ToggleGroup>
+			</div>
 
 			<div className='mb-4 flex flex-wrap items-center gap-2'>
 				<div className='relative w-full flex-1 sm:w-auto sm:min-w-56'>
@@ -269,6 +295,8 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
 						<Inbox className='size-8 opacity-50' />
 						{filtrado || filtro.status ? 'Nenhum chamado com esses filtros.' : 'Nenhum chamado ainda.'}
 					</div>
+				) : visao === 'simples' ? (
+					<ListaSimples ordens={ordens} equipe={perfil.equipe} />
 				) : (
 					<Table>
 						<TableHeader>
@@ -345,5 +373,41 @@ export function ListaChamados({ ordens, total, filtro, perfil, opcoes }: {
 
 			<DialogoAtribuir ordem={atribuindo} tecnicos={opcoes.tecnicos} atribui={perfil.atribui} onFechar={() => setAtribuindo(null)} />
 		</Card>
+	);
+}
+
+/** Visão simplificada: uma linha curta por chamado (número, o que é, onde, situação). */
+function ListaSimples({ ordens, equipe }: { ordens: LinhaChamado[]; equipe: boolean }) {
+	const selos = (o: LinhaChamado) => (
+		<>
+			{equipe && o.status < 4 && o.prioridade >= 3 && <Selo tom={PRIORIDADES[o.prioridade]?.tom}>{PRIORIDADES[o.prioridade]?.rotulo}</Selo>}
+			<Selo tom={STATUS_CHAMADO[o.status]?.tom}>{STATUS_CHAMADO[o.status]?.rotulo ?? '—'}</Selo>
+		</>
+	);
+	return (
+		<ul className='divide-y rounded-lg border'>
+			{ordens.map((o) => (
+				<li key={o.id} className='relative flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/50'>
+					<div className='min-w-0 flex-1'>
+						<div className='flex items-center gap-2'>
+							<Link href={`/chamados/detalhes/${o.id}`} className='shrink-0 font-semibold tabular-nums after:absolute after:inset-0 hover:underline'>{o.id}</Link>
+							<span className='min-w-0 truncate text-sm max-sm:hidden' title={o.observacoes}>{tituloDe(o)}</span>
+							{/* No celular, as etiquetas sobem para a linha do número e o título ganha a linha toda. */}
+							<span className='ml-auto flex flex-wrap justify-end gap-1 sm:hidden'>{selos(o)}</span>
+						</div>
+						<p className='truncate text-sm sm:hidden' title={o.observacoes}>{tituloDe(o)}</p>
+						<p className='truncate text-xs text-muted-foreground'>
+							{rotuloAndar(o.local.andar)} · {o.local.sala || '—'} · {o.local.unidade}
+							{equipe && ` · ${nomeCurto(o.solicitante)}`}
+							<span className='sm:hidden'> · {dataHora(o.aberto)}</span>
+						</p>
+					</div>
+					<div className='flex shrink-0 flex-col items-end gap-1 max-sm:hidden'>
+						<div className='flex flex-wrap justify-end gap-1'>{selos(o)}</div>
+						<span className='text-xs text-muted-foreground tabular-nums'>{dataHora(o.aberto)}</span>
+					</div>
+				</li>
+			))}
+		</ul>
 	);
 }

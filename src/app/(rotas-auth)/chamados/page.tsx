@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { Plus, Wrench } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/page-shell';
 import { ComoFunciona } from '@/components/como-funciona';
@@ -12,13 +13,15 @@ import { prisma } from '@/shared/lib/prisma';
 import * as ordemServices from '@/shared/services/ordem.services';
 import * as unidadeServices from '@/shared/services/unidade.services';
 import * as usuarioServices from '@/shared/services/usuario.services';
+import { COOKIE_RESUMO, COOKIE_VISAO, type VisaoLista } from '@/lib/preferencias-chamados';
 import { ListaChamados, type FiltroChamados } from './_components/lista-chamados';
+import { ResumoCategorias } from './_components/resumo-categorias';
 
 export const metadata = { title: 'Chamados | DSUP Chamados' };
 
 type Params = Partial<Record<
 	| 'status' | 'pagina' | 'limite' | 'unidade_id' | 'solicitante_id' | 'tipo_id' | 'categoria' | 'busca'
-	| 'tecnico' | 'periodo' | 'de' | 'ate' | 'andar' | 'sala_id' | 'prioridade' | 'situacao',
+	| 'tecnico' | 'periodo' | 'de' | 'ate' | 'andar' | 'sala_id' | 'prioridade' | 'situacao' | 'visao',
 	string
 >>;
 
@@ -26,6 +29,10 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 	const sp = await searchParams;
 	const logado = await usuarioServices.validaUsuario();
 	const equipe = !!logado && logado.permissao !== 'USR';
+	const biscoitos = await cookies();
+	// Visão da lista: a da URL; senão a lembrada no cookie (só existe com consentimento funcional).
+	const visaoSalva = sp.visao ?? biscoitos.get(COOKIE_VISAO)?.value;
+	const visao: VisaoLista = visaoSalva === 'simples' ? 'simples' : 'detalhada';
 	const filtro: FiltroChamados = {
 		status: Number(sp.status ?? 0) || 0,
 		pagina: Number(sp.pagina ?? 1) || 1,
@@ -44,7 +51,7 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 		prioridade: equipe ? prioridadeValida(sp.prioridade) : '',
 		situacao: equipe ? situacaoValida(sp.situacao) : '',
 	};
-	const [pagina, categorias, tipos, unidades, usuarios, andares, salas] = await Promise.all([
+	const [pagina, categorias, tipos, unidades, usuarios, andares, salas, resumo] = await Promise.all([
 		ordemServices.buscarTudo(filtro.status, filtro.pagina, filtro.limite, filtro.unidade_id, filtro.solicitante_id, 0, '', filtro.tipo_id, {
 			categoria_id: filtro.categoria,
 			busca: filtro.busca,
@@ -63,6 +70,7 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 		equipe ? usuarioServices.listaCompleta() : Promise.resolve([]),
 		prisma.andar.findMany({ orderBy: { numero: 'asc' }, select: { numero: true } }),
 		prisma.sala.findMany({ orderBy: [{ andar: 'asc' }, { nome: 'asc' }], select: { id: true, andar: true, nome: true } }),
+		equipe ? ordemServices.resumoPorCategoria() : Promise.resolve(null),
 	]);
 
 	return (
@@ -80,7 +88,16 @@ export default async function ChamadosPage({ searchParams }: { searchParams: Pro
 					</>
 				}
 			/>
+			{resumo?.ok && (
+				<ResumoCategorias
+					itens={resumo.data}
+					abertoInicial={biscoitos.get(COOKIE_RESUMO)?.value !== 'fechado'}
+					categoriaAtual={filtro.categoria}
+					visao={visao}
+				/>
+			)}
 			<ListaChamados
+				visao={visao}
 				ordens={(pagina.data ?? []).map((o) => ({
 					id: o.id,
 					status: o.status,

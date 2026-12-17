@@ -14,7 +14,7 @@ import { IServico } from "./servico.services";
 import { ITipoChamado } from "./tipoChamado.services";
 import { textoDoLocal } from "@/lib/sala-padrao";
 import {
-    DIAS_PARADO, DIAS_SEM_AVALIACAO, TECNICO_EU, TECNICO_NENHUM, intervaloDoPeriodo,
+    DIAS_PARADO, DIAS_SEM_AVALIACAO, PRIORIDADE_ATENCAO, TECNICO_EU, TECNICO_NENHUM, intervaloDoPeriodo,
     periodoValido, prioridadeValida, situacaoValida,
 } from "@/lib/filtro-chamados";
 
@@ -98,6 +98,17 @@ export interface IFiltrosExtras {
 }
 
 const DIA_MS = 86_400_000;
+
+/** Precisa de atenção: aberto/em andamento com prioridade alta+ ou aberto há mais de DIAS_PARADO dias. */
+function whereAtencao(agora: Date): Prisma.OrdemWhereInput {
+    return {
+        status: { in: [1, 2] },
+        OR: [
+            { prioridade: { gte: PRIORIDADE_ATENCAO } },
+            { data_solicitacao: { lt: new Date(agora.getTime() - DIAS_PARADO * DIA_MS) } },
+        ],
+    };
+}
 /** Técnico atuando: serviço não encerrado, em execução (1) ou suspenso (5) — como no painel. */
 const ATUANDO: Prisma.ServicoWhereInput = { data_fim: null, status: { in: [1, 5] } };
 
@@ -120,6 +131,9 @@ function filtrosExtras(f: IFiltrosExtras, usuarioId: string, agora = new Date())
     else if (prioridade) e.push({ prioridade: Number(prioridade) });
 
     switch (situacaoValida(f.situacao)) {
+        case 'atencao':
+            e.push(whereAtencao(agora));
+            break;
         case 'parado':
             e.push({ status: { in: [1, 2] }, data_solicitacao: { lt: new Date(agora.getTime() - DIAS_PARADO * DIA_MS) } });
             break;
@@ -394,9 +408,56 @@ async function retornaPainel(): Promise<{ abertos: number, naoAtribuidos: number
     }
 }
 
+export interface IResumoCategoria {
+    /** null = chamados antigos, sem categoria. */
+    id: string | null;
+    nome: string;
+    icone: string | null;
+    abertos: number;
+    emAtendimento: number;
+    atencao: number;
+}
+
+/**
+ * Para a equipe: quantos chamados abertos, em atendimento e que precisam de
+ * atenção há agora em cada categoria (só as que têm algum).
+ */
+async function resumoPorCategoria(agora: Date = new Date()): Promise<Resultado<IResumoCategoria[]>> {
+    const usuario = await getUsuarioAtual();
+    try {
+        requerPermissao(usuario, ['TEC', 'ADM']);
+        const [porStatus, atencao, categorias] = await Promise.all([
+            prisma.ordem.groupBy({ by: ['categoria_id', 'status'], where: { status: { in: [1, 2] } }, _count: { _all: true } }),
+            prisma.ordem.groupBy({ by: ['categoria_id'], where: whereAtencao(agora), _count: { _all: true } }),
+            prisma.categoria.findMany({ orderBy: [{ ordem: 'asc' }, { nome: 'asc' }], select: { id: true, nome: true, icone: true } }),
+        ]);
+        const linhas = new Map<string | null, IResumoCategoria>();
+        const linha = (id: string | null) => {
+            let l = linhas.get(id);
+            if (!l) {
+                const c = categorias.find((x) => x.id === id);
+                l = { id, nome: c?.nome ?? 'Sem categoria (antigos)', icone: c?.icone ?? null, abertos: 0, emAtendimento: 0, atencao: 0 };
+                linhas.set(id, l);
+            }
+            return l;
+        };
+        for (const g of porStatus) {
+            if (g.status === 1) linha(g.categoria_id).abertos += g._count._all;
+            else linha(g.categoria_id).emAtendimento += g._count._all;
+        }
+        for (const g of atencao) linha(g.categoria_id).atencao += g._count._all;
+        const ordemCatalogo = (id: string | null) => (id === null ? Infinity : categorias.findIndex((c) => c.id === id));
+        return sucesso([...linhas.values()].sort((a, b) =>
+            b.atencao - a.atencao || (b.abertos + b.emAtendimento) - (a.abertos + a.emAtendimento) || ordemCatalogo(a.id) - ordemCatalogo(b.id)));
+    } catch (erro) {
+        return falha(erro);
+    }
+}
+
 export {
     atualizar,
     buscarTudo,
+    resumoPorCategoria,
     buscarPorId,
     criar,
     retornaPainel

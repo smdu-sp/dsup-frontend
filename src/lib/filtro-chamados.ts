@@ -21,7 +21,14 @@ export type PrioridadeFiltro = keyof typeof PRIORIDADES_FILTRO;
 /** Os mesmos recortes do painel de indicadores. */
 export const DIAS_PARADO = 30;
 export const DIAS_SEM_AVALIACAO = 7;
+/**
+ * "Precisa de atenção": aberto ou em andamento com prioridade alta/urgente,
+ * ou aberto há mais de DIAS_PARADO dias. Usado no resumo por categoria e no filtro.
+ */
+export const PRIORIDADE_ATENCAO = 3;
+export const EXPLICA_ATENCAO = `Abertos ou em atendimento com prioridade alta ou urgente, ou abertos há mais de ${DIAS_PARADO} dias.`;
 export const SITUACOES = {
+	atencao: 'Precisam de atenção',
 	parado: `Parados há mais de ${DIAS_PARADO} dias`,
 	suspenso: 'Suspensos agora',
 	sem_avaliacao: `Aguardando avaliação há mais de ${DIAS_SEM_AVALIACAO} dias`,

@@ -96,6 +96,22 @@ export const ARMAZENAMENTO: ItemArmazenamento[] = [
 		fornecedor: 'Próprio',
 	},
 	{
+		nome: 'chamados_visao',
+		tipo: 'cookie',
+		categoria: 'funcional',
+		finalidade: 'Lembra a visão escolhida para a lista de chamados (detalhada ou simplificada).',
+		duracao: '12 meses',
+		fornecedor: 'Próprio',
+	},
+	{
+		nome: 'chamados_resumo',
+		tipo: 'cookie',
+		categoria: 'funcional',
+		finalidade: 'Só para a equipe: lembra se o resumo por categoria fica aberto ou fechado na lista de chamados.',
+		duracao: '12 meses',
+		fornecedor: 'Próprio',
+	},
+	{
 		nome: 'theme',
 		tipo: 'localStorage',
 		categoria: 'funcional',

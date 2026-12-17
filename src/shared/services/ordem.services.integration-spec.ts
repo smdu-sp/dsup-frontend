@@ -330,6 +330,50 @@ describe('ordem.services (integração, porta do Nest para Prisma direto)', () =
     });
   });
 
+  describe('resumoPorCategoria e filtro "precisam de atenção"', () => {
+    const DIA = 86_400_000;
+    async function chamado(id: string, d: { status: number; prioridade?: number; dias?: number; categoria_id?: string | null }) {
+      await prisma.ordem.create({
+        data: {
+          id, unidade_id: seed.unidade.id, andar: 8, sala: '801', solicitante_id: seed.usr.id, telefone: '1', observacoes: 'x',
+          status: d.status, prioridade: d.prioridade ?? 1, categoria_id: d.categoria_id ?? null,
+          data_solicitacao: new Date(Date.now() - (d.dias ?? 1) * DIA),
+        },
+      });
+    }
+
+    it('conta abertos, em atendimento e atenção por categoria, e o filtro acha os mesmos', async () => {
+      const eletrica = await prisma.categoria.create({ data: { nome: 'Elétrica', icone: 'Zap' } });
+      const hidraulica = await prisma.categoria.create({ data: { nome: 'Hidráulica' } });
+      await prisma.categoria.create({ data: { nome: 'Vazia' } });
+      await chamado('0001-26', { status: 1, categoria_id: eletrica.id });                  // aberto, normal
+      await chamado('0002-26', { status: 1, categoria_id: eletrica.id, prioridade: 4 });   // aberto, urgente → atenção
+      await chamado('0003-26', { status: 2, categoria_id: eletrica.id, dias: 45 });        // em atendimento, parado → atenção
+      await chamado('0004-26', { status: 2, categoria_id: hidraulica.id });                // em atendimento
+      await chamado('0005-26', { status: 1, dias: 40 });                                   // sem categoria, parado → atenção
+      await chamado('0006-26', { status: 3, categoria_id: hidraulica.id, prioridade: 4 }); // aguardando avaliação: fora
+      await chamado('0007-26', { status: 4, categoria_id: eletrica.id, dias: 90 });        // concluído: fora
+
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      const resumo = dados(await ordemServices.resumoPorCategoria());
+      expect(resumo).toEqual([
+        expect.objectContaining({ id: eletrica.id, nome: 'Elétrica', icone: 'Zap', abertos: 2, emAtendimento: 1, atencao: 2 }),
+        expect.objectContaining({ id: null, nome: 'Sem categoria (antigos)', abertos: 1, emAtendimento: 0, atencao: 1 }),
+        expect.objectContaining({ id: hidraulica.id, abertos: 0, emAtendimento: 1, atencao: 0 }),
+      ]);
+
+      const atencao = await ordemServices.buscarTudo(0, 1, 25, '', '', 0, '', '', { situacao: 'atencao' });
+      expect(atencao.data.map((o) => o.id).sort()).toEqual(['0002-26', '0003-26', '0005-26']);
+      const atencaoEletrica = await ordemServices.buscarTudo(0, 1, 25, '', '', 0, '', '', { situacao: 'atencao', categoria_id: eletrica.id });
+      expect(atencaoEletrica.data.map((o) => o.id).sort()).toEqual(['0002-26', '0003-26']);
+    });
+
+    it('usuário comum não vê o resumo', async () => {
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      expect(erro(await ordemServices.resumoPorCategoria())).toMatch(/permissão/);
+    });
+  });
+
   describe('atualizar', () => {
     it('fix: USR não pode mais mudar a prioridade de uma ordem (antes qualquer autenticado podia)', async () => {
       const ordem = await prisma.ordem.create({
