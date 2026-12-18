@@ -1,6 +1,7 @@
 import { resetDb, seedBase, UsuariosSeed } from '@/shared/lib/testUtils/db';
 import { prisma } from '@/shared/lib/prisma';
 import * as servicoServices from './servico.services';
+import * as ordemServices from './ordem.services';
 import { dados, erro } from '@/shared/lib/testUtils/resultado';
 
 jest.mock('@/shared/lib/getUsuarioAtual');
@@ -148,6 +149,51 @@ describe('servico.services (integração, porta do Nest para Prisma direto)', ()
       mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
       dados(await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Aguardando peça' }));
       expect(erro(await servicoServices.finalizarServico(servico.id))).toMatch(/pausado. Retome/);
+    });
+
+    it('ADM finaliza em nome do técnico: histórico com o ADM e auditoria com o técnico', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      expect(dados(await servicoServices.finalizarServico(servico.id)).status).toBe(2);
+
+      expect((await prisma.ordem.findUnique({ where: { id: ordemId } }))?.status).toBe(3);
+      const historico = await prisma.historicoStatus.findFirst({ where: { ordem_id: ordemId, status_novo: 3 } });
+      expect(historico?.usuario_id).toBe(seed.adm.id);
+      const auditoria = await prisma.auditoria.findFirst({ where: { entidade: 'servico', entidade_id: servico.id } });
+      expect(auditoria).toMatchObject({ acao: 'finalizado_em_nome', usuario_id: seed.adm.id });
+      expect(JSON.parse(auditoria!.valor_novo!)).toMatchObject({ id: seed.tec.id, pausaEncerrada: false });
+
+      // A tela do chamado recebe quem finalizou, para o histórico.
+      const visto = await ordemServices.buscarPorId(ordemId);
+      expect(visto.servicos?.[0]?.finalizadoPor).toMatchObject({ id: seed.adm.id });
+    });
+
+    it('ADM finaliza em nome do técnico mesmo pausado, encerrando a pausa', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      dados(await servicoServices.adicionarSuspensao(servico.id, { motivo: 'Aguardando peça' }));
+      mockedGetUsuarioAtual.mockResolvedValue(seed.adm);
+      expect(dados(await servicoServices.finalizarServico(servico.id)).status).toBe(2);
+
+      const pausa = await prisma.suspensao.findFirst({ where: { servico_id: servico.id } });
+      expect(pausa).toMatchObject({ status: false });
+      expect(pausa?.termino).not.toBeNull();
+      const auditoria = await prisma.auditoria.findFirst({ where: { entidade: 'servico', entidade_id: servico.id } });
+      expect(JSON.parse(auditoria!.valor_novo!)).toMatchObject({ pausaEncerrada: true });
+    });
+
+    it('técnico finalizando o próprio serviço não gera registro de "em nome"', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.tec);
+      dados(await servicoServices.finalizarServico(servico.id));
+      expect(await prisma.auditoria.count({ where: { entidade: 'servico', entidade_id: servico.id } })).toBe(0);
+      expect((await ordemServices.buscarPorId(ordemId)).servicos?.[0]?.finalizadoPor).toBeNull();
+    });
+
+    it('USR não finaliza atendimento de ninguém', async () => {
+      const servico = await prisma.servico.create({ data: { tecnico_id: seed.tec.id, ordem_id: ordemId } });
+      mockedGetUsuarioAtual.mockResolvedValue(seed.usr);
+      expect(erro(await servicoServices.finalizarServico(servico.id))).toBe('Só o técnico responsável pelo atendimento pode fazer isso.');
     });
   });
 

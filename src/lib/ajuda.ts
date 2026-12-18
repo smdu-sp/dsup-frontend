@@ -155,7 +155,7 @@ export const AJUDA = {
 		},
 		atendimento: {
 			titulo: 'Atendimento',
-			texto: 'O trabalho do técnico: o que foi feito, os materiais usados e as pausas (quando falta material ou depende de terceiros). Ao finalizar, o solicitante avalia se o problema foi resolvido.',
+			texto: 'O trabalho do técnico: o que foi feito, os materiais usados e as pausas (quando falta material ou depende de terceiros). Ao finalizar, o solicitante avalia se o problema foi resolvido. Se o técnico não puder finalizar, um administrador pode finalizar em nome dele (o histórico registra quem foi).',
 		},
 		avaliacao: {
 			titulo: 'Avaliação',

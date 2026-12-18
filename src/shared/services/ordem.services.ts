@@ -254,7 +254,15 @@ async function buscarPorId(id: string): Promise<IOrdem> {
         const { historicoStatus, ...resto } = ordem;
         const abridor = historicoStatus[0]?.usuario ?? null;
         const abertoPor = abridor && abridor.id !== ordem.solicitante_id ? abridor : null;
-        return { ...resto, abertoPor, suspensaoAtiva: !!suspensaoAtiva, classificacaoPendente } as unknown as IOrdem;
+        // Atendimentos finalizados por um ADM em nome do técnico (ver servico.finalizarServico).
+        const emNome = ordem.servicos.length
+            ? await prisma.auditoria.findMany({
+                where: { entidade: 'servico', acao: 'finalizado_em_nome', entidade_id: { in: ordem.servicos.map((s) => s.id) } },
+                select: { entidade_id: true, usuario: { select: { id: true, nome: true } } },
+            })
+            : [];
+        const servicos = resto.servicos.map((s) => ({ ...s, finalizadoPor: emNome.find((a) => a.entidade_id === s.id)?.usuario ?? null }));
+        return { ...resto, servicos, abertoPor, suspensaoAtiva: !!suspensaoAtiva, classificacaoPendente } as unknown as IOrdem;
     } catch {
         return undefined as unknown as IOrdem;
     }

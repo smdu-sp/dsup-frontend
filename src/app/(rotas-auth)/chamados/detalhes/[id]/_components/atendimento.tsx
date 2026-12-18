@@ -46,7 +46,10 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 	const dono = servico.tecnico_id === usuario.id;
 	const pausado = servico.status === 5 || !!ordem.suspensaoAtiva;
 	const pausaAtiva = servico.suspensoes?.find((s) => s.status);
-	const podeEditar = servico.status === 1 && (dono || admin);
+	const emAndamento = servico.status === 1 || servico.status === 5;
+	// ADM/DEV pode finalizar (e registrar o que foi feito) em nome do técnico, mesmo pausado.
+	const emNome = admin && !dono && emAndamento;
+	const podeEditar = (dono && servico.status === 1) || emNome;
 	const podeMateriais = usuario.tecnico || admin;
 	const [descricao, setDescricao] = useState(servico.descricao ?? '');
 	const [trocando, setTrocando] = useState(false);
@@ -57,10 +60,13 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 	const salvarDescricao = () =>
 		executar(() => servicoServices.atualizar(servico.id, { descricao }), 'Descrição salva');
 
+	const tecnicoNome = servico.tecnico?.nome ?? 'o técnico';
 	const finalizar = () =>
 		setConfirmacao({
-			titulo: 'Finalizar serviço',
-			descricao: 'O solicitante será avisado para avaliar se o problema foi resolvido. Depois disso não dá mais para mudar a descrição nem os materiais.',
+			titulo: emNome ? `Finalizar em nome de ${tecnicoNome}` : 'Finalizar serviço',
+			descricao: emNome
+				? `O serviço fica registrado como finalizado por você em nome de ${tecnicoNome}.${pausado ? ' A pausa em andamento será encerrada agora.' : ''} O solicitante será avisado para avaliar se o problema foi resolvido. Depois disso não dá mais para mudar a descrição nem os materiais.`
+				: 'O solicitante será avisado para avaliar se o problema foi resolvido. Depois disso não dá mais para mudar a descrição nem os materiais.',
 			acao: 'Finalizar',
 			confirmar: () =>
 				executar(
@@ -197,7 +203,7 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 				)}
 			</div>
 
-			{(usuario.tecnico || dono) && (
+			{(usuario.tecnico || dono || emNome) && (
 				<div className='flex flex-wrap justify-end gap-2 border-t pt-4'>
 					{usuario.tecnico && !pausado && (
 						<Button variant='outline' onClick={() => setDialogo('pausa')}>
@@ -207,6 +213,11 @@ export function Atendimento({ ordem, servico, usuario, tecnicos }: { ordem: IOrd
 					{dono && servico.status === 1 && (
 						<Button onClick={finalizar} disabled={ocupado}>
 							<CheckCheck /> Finalizar serviço
+						</Button>
+					)}
+					{emNome && (
+						<Button onClick={finalizar} disabled={ocupado}>
+							<CheckCheck /> Finalizar em nome do técnico
 						</Button>
 					)}
 				</div>
@@ -308,7 +319,7 @@ export function Avaliacao({ ordem, servico, usuario }: { ordem: IOrdem; servico:
 			<Card className='flex-row items-center gap-3 px-5 py-4 text-sm'>
 				<CheckCheck className='size-5 text-muted-foreground' />
 				<p>
-					<span className='font-medium'>Serviço finalizado por {servico.tecnico?.nome ?? 'o técnico'}</span>
+					<span className='font-medium'>Serviço finalizado por {servico.finalizadoPor ? <>{servico.finalizadoPor.nome} em nome de {servico.tecnico?.nome ?? 'o técnico'}</> : servico.tecnico?.nome ?? 'o técnico'}</span>
 					<span className='text-muted-foreground'> em {dataHora(servico.data_fim)}. Aguardando o solicitante avaliar.</span>
 				</p>
 			</Card>
@@ -328,7 +339,7 @@ export function Avaliacao({ ordem, servico, usuario }: { ordem: IOrdem; servico:
 					<Ajuda {...AJUDA.chamados.avaliacao} />
 				</div>
 				<p className='text-sm text-muted-foreground'>
-					{servico.tecnico?.nome ?? 'O técnico'} finalizou o serviço em {dataHora(servico.data_fim)}. Sem avaliação em {MESES_SEM_AVALIACAO} meses, o chamado é concluído automaticamente.
+					{servico.finalizadoPor ? `${servico.finalizadoPor.nome}, em nome de ${servico.tecnico?.nome ?? 'o técnico'},` : servico.tecnico?.nome ?? 'O técnico'} finalizou o serviço em {dataHora(servico.data_fim)}. Sem avaliação em {MESES_SEM_AVALIACAO} meses, o chamado é concluído automaticamente.
 				</p>
 			</div>
 			{servico.descricao && <p className='whitespace-pre-wrap rounded-lg bg-muted/50 px-3 py-2 text-sm'>{servico.descricao}</p>}

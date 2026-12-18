@@ -51,7 +51,9 @@ function eventos(ordem: IOrdem, mostrarTrocas: boolean): Evento[] {
 				});
 		for (const p of s.suspensoes ?? []) {
 			lista.push({ chave: `${p.id}-i`, quando: new Date(p.inicio), icone: <Pause />, tom: 'ambar', titulo: 'Serviço pausado', detalhe: p.motivo });
-			if (!p.status && p.termino) lista.push({ chave: `${p.id}-f`, quando: new Date(p.termino), icone: <Play />, tom: 'azul', titulo: 'Serviço retomado' });
+			// Pausa encerrada pela própria finalização (ADM em nome do técnico) não é "retomada".
+			const encerradaAoFinalizar = !!s.data_fim && !!p.termino && new Date(p.termino).getTime() === new Date(s.data_fim).getTime();
+			if (!p.status && p.termino && !encerradaAoFinalizar) lista.push({ chave: `${p.id}-f`, quando: new Date(p.termino), icone: <Play />, tom: 'azul', titulo: 'Serviço retomado' });
 		}
 		if (s.data_fim && s.status !== 1 && s.status !== 5)
 			lista.push({
@@ -59,7 +61,9 @@ function eventos(ordem: IOrdem, mostrarTrocas: boolean): Evento[] {
 				quando: new Date(s.data_fim),
 				icone: <CheckCheck />,
 				tom: 'verde',
-				titulo: <>Serviço finalizado por {tecnico}</>,
+				titulo: s.finalizadoPor
+					? <>Serviço finalizado por <strong>{s.finalizadoPor.nome}</strong> em nome de {tecnico}</>
+					: <>Serviço finalizado por {tecnico}</>,
 				detalhe: (
 					<>
 						{s.descricao && <span className='block whitespace-pre-wrap'>{s.descricao}</span>}

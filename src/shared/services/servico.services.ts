@@ -4,7 +4,7 @@ import { prisma } from "@/shared/lib/prisma";
 import { getUsuarioAtual } from "@/shared/lib/getUsuarioAtual";
 import { requerPermissao, ehTecnico, AcaoNaoAutorizada, SEM_SESSAO } from "@/shared/lib/permissao";
 import { emailAtualizacaoChamado, enviaEmail } from "@/shared/lib/mail";
-import { mudarStatusOrdem } from "@/shared/lib/historico";
+import { auditar, mudarStatusOrdem } from "@/shared/lib/historico";
 import { ErroDeNegocio, falha, sucesso, type Resultado } from "@/shared/lib/resultado";
 import { IUsuario } from "./usuario.services";
 import { IOrdem } from "./ordem.services";
@@ -25,6 +25,8 @@ export interface IServico {
     avaliado_em?: Date;
     status: number;
     observacao?: string;
+    /** Preenchido quando um ADM finalizou em nome do técnico. */
+    finalizadoPor?: { id: string; nome: string } | null;
 }
 
 export interface IHistoricoTecnico {
@@ -119,17 +121,39 @@ async function criar(servicoDto: { ordem_id: string, prioridade: number, tecnico
     }
 }
 
+/**
+ * Finaliza o atendimento. O técnico responsável finaliza o próprio; um ADM
+ * (ou DEV) pode finalizar em nome do técnico — fica na auditoria como
+ * `finalizado_em_nome` e o histórico mostra quem finalizou. Se o atendimento
+ * estiver pausado, a pausa é encerrada junto (o ADM não pode retomar).
+ */
 async function finalizarServico(id: string): Promise<Resultado<IServico>> {
     const usuario = await getUsuarioAtual();
     try {
         if (!usuario) throw new AcaoNaoAutorizada(SEM_SESSAO);
         const servico = await buscaServico(id);
-        if (servico.tecnico_id !== usuario.id) throw new AcaoNaoAutorizada(SO_TECNICO);
+        const emNome = servico.tecnico_id !== usuario.id;
+        if (emNome && !['ADM', 'DEV'].includes(usuario.permissao)) throw new AcaoNaoAutorizada(SO_TECNICO);
         if (!EM_ANDAMENTO.includes(servico.status)) throw new ErroDeNegocio('Este atendimento já foi finalizado.');
         const suspensaoAtiva = await prisma.suspensao.findFirst({ where: { servico_id: servico.id, status: true } });
-        if (suspensaoAtiva) throw new ErroDeNegocio('O atendimento está pausado. Retome antes de finalizar.');
+        if (suspensaoAtiva && !emNome) throw new ErroDeNegocio('O atendimento está pausado. Retome antes de finalizar.');
 
-        const finalizado = await prisma.servico.update({ where: { id }, data: { status: 2, data_fim: new Date() } });
+        const agora = new Date();
+        const finalizado = await prisma.$transaction(async (tx) => {
+            if (suspensaoAtiva) {
+                await tx.suspensao.update({ where: { id: suspensaoAtiva.id }, data: { status: false, termino: agora } });
+            }
+            const atualizado = await tx.servico.update({ where: { id }, data: { status: 2, data_fim: agora } });
+            if (emNome) {
+                const tecnico = await tx.usuario.findUnique({ where: { id: servico.tecnico_id }, select: { id: true, nome: true } });
+                await auditar({
+                    entidade: 'servico', entidade_id: id, acao: 'finalizado_em_nome', campo: 'tecnico_id',
+                    valor_novo: { id: servico.tecnico_id, nome: tecnico?.nome ?? null, pausaEncerrada: !!suspensaoAtiva },
+                    usuario_id: usuario.id,
+                }, tx);
+            }
+            return atualizado;
+        });
         const ordem = await mudarStatusOrdem(servico.ordem_id, 3, usuario.id);
         await avisaSolicitante(ordem, 'Finalizado. Aguardando avaliação do solicitante');
         return sucesso(finalizado as unknown as IServico);
